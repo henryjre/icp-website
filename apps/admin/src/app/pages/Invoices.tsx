@@ -1,8 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../lib/authContext";
 import { Sidebar } from "../components/Sidebar";
 import { ApiClientError, downloadInvoicePdf, fetchInvoices, markInvoicePaid, type Invoice } from "../lib/api";
 import { formatCents } from "./Overview";
+
+// Mirrors the confirm-dialog pattern established in SiteAccess.tsx: this is
+// a rarely-used, deliberately-hard-to-trigger recovery action (HitPay
+// confirmed payment but the webhook didn't arrive), not a routine admin
+// action now that HitPay webhooks confirm payment automatically. A single
+// bare click must not be able to fire it.
+const RECONCILE_CONFIRM_PHRASE = "mark paid manually";
 
 const MONTH_NAMES = [
   "January",
@@ -38,6 +45,16 @@ export default function Invoices() {
   const [pendingActionId, setPendingActionId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Reconcile-manually confirm dialog state. `reconcileInvoice` is null
+  // when the dialog is closed. Requires typing an exact phrase before the
+  // submit button even becomes clickable — same mechanism as SiteAccess's
+  // "block site access" dialog, since this is comparably high-stakes (an
+  // irreversible, manual override of the normal HitPay-webhook flow).
+  const [reconcileInvoice, setReconcileInvoice] = useState<Invoice | null>(null);
+  const [reconcileConfirmText, setReconcileConfirmText] = useState("");
+  const [reconcileSubmitting, setReconcileSubmitting] = useState(false);
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
+
   async function load() {
     try {
       const { items } = await fetchInvoices();
@@ -56,17 +73,39 @@ export default function Invoices() {
     load();
   }, []);
 
-  async function handleMarkPaid(id: string) {
-    if (!token) return;
+  function openReconcileDialog(invoice: Invoice) {
+    setReconcileInvoice(invoice);
+    setReconcileConfirmText("");
+    setReconcileError(null);
+  }
+
+  function closeReconcileDialog() {
+    setReconcileInvoice(null);
+    setReconcileConfirmText("");
+    setReconcileError(null);
+  }
+
+  async function handleReconcileConfirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token || !reconcileInvoice) return;
+
+    if (reconcileConfirmText.trim() !== RECONCILE_CONFIRM_PHRASE) {
+      setReconcileError(`Type "${RECONCILE_CONFIRM_PHRASE}" exactly to confirm.`);
+      return;
+    }
+
+    setReconcileSubmitting(true);
+    setReconcileError(null);
     setActionError(null);
-    setPendingActionId(id);
     try {
-      await markInvoicePaid(token, id);
+      await markInvoicePaid(token, reconcileInvoice.id);
       await load();
+      setReconcileInvoice(null);
+      setReconcileConfirmText("");
     } catch (err) {
-      setActionError(err instanceof ApiClientError ? err.message : "Failed to mark invoice as paid.");
+      setReconcileError(err instanceof ApiClientError ? err.message : "Failed to mark invoice as paid.");
     } finally {
-      setPendingActionId(null);
+      setReconcileSubmitting(false);
     }
   }
 
@@ -134,11 +173,12 @@ export default function Invoices() {
                     {invoice.status === "Unpaid" ? (
                       <button
                         type="button"
-                        onClick={() => handleMarkPaid(invoice.id)}
+                        onClick={() => openReconcileDialog(invoice)}
                         disabled={pendingActionId === invoice.id}
-                        className="min-h-8 rounded-lg bg-brand-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+                        className="min-h-8 rounded-lg border border-brand-border px-3 text-[11px] font-semibold text-brand-text-muted transition-colors hover:bg-brand-bg disabled:cursor-not-allowed disabled:opacity-60"
+                        title="Only use this if HitPay confirmed payment but it isn't reflected here"
                       >
-                        {pendingActionId === invoice.id ? "Marking…" : "Mark paid"}
+                        Payment not reflecting?
                       </button>
                     ) : (
                       <span className="w-[86px]" />
@@ -163,6 +203,55 @@ export default function Invoices() {
           )}
         </div>
       </main>
+
+      {reconcileInvoice ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-brand-primary/40 px-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-7">
+            <h3 className="text-base font-bold text-brand-primary">Reconcile invoice manually</h3>
+            <p className="mt-2 text-[13px] leading-relaxed text-brand-text-muted">
+              This marks the <strong>{formatPeriod(reconcileInvoice.year, reconcileInvoice.month)}</strong> invoice
+              as paid directly, bypassing HitPay's webhook confirmation. Only do this if HitPay has already
+              confirmed the payment (e.g. in the HitPay dashboard) but it hasn't appeared here — the webhook may
+              have failed to arrive. This is not the normal way invoices get marked paid.
+            </p>
+            <form onSubmit={handleReconcileConfirm} className="mt-4 space-y-3">
+              <label className="block text-xs font-semibold text-brand-text-muted" htmlFor="reconcileConfirmText">
+                Type <span className="font-mono text-red-700">{RECONCILE_CONFIRM_PHRASE}</span> to confirm
+              </label>
+              <input
+                id="reconcileConfirmText"
+                type="text"
+                autoFocus
+                value={reconcileConfirmText}
+                onChange={(event) => setReconcileConfirmText(event.target.value)}
+                placeholder={RECONCILE_CONFIRM_PHRASE}
+                className="block w-full rounded-lg border border-brand-border px-3 py-2 text-sm text-brand-primary focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20"
+              />
+              {reconcileError ? <p className="text-sm text-red-700">{reconcileError}</p> : null}
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={closeReconcileDialog}
+                  className="min-h-9 rounded-lg border border-brand-border px-4 text-sm font-semibold text-brand-text-muted transition-colors hover:bg-brand-bg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reconcileSubmitting || reconcileConfirmText.trim() !== RECONCILE_CONFIRM_PHRASE}
+                  className="min-h-9 rounded-lg bg-red-600 px-4 text-sm font-bold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {reconcileSubmitting ? "Marking…" : "Yes, mark as paid"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
