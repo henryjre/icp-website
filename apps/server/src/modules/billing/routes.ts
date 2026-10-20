@@ -9,6 +9,7 @@ import {
   createPaymentMethodBodySchema,
   markPaidParamsSchema,
   paymentMethodIdParamSchema,
+  setSiteAccessBodySchema,
   superadminLoginBodySchema,
   updatePaymentMethodBodySchema,
   updateSubscriptionBodySchema,
@@ -17,6 +18,7 @@ import {
 import { signSuperadminToken, verifySuperadminCredentials } from "./superadminAuth.js";
 import { superadminGuard } from "./superadminGuard.js";
 import { getCurrentSubscriptionAmountCents, getOutstandingBalanceCents } from "./invoiceGeneration.js";
+import { isMaintenanceModeOn, setMaintenanceMode } from "./killSwitch.js";
 
 export const billingRouter = Router();
 
@@ -206,5 +208,37 @@ billingRouter.get(
   asyncHandler(async (_req, res) => {
     const amountCents = await getCurrentSubscriptionAmountCents();
     return res.json({ amountCents });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Kill switch: production-wide maintenance mode (Task 6)
+// ---------------------------------------------------------------------------
+
+billingRouter.get(
+  "/admin/site-access",
+  superadminGuard,
+  asyncHandler(async (_req, res) => {
+    return res.json({ on: await isMaintenanceModeOn() });
+  }),
+);
+
+billingRouter.post(
+  "/admin/site-access",
+  superadminGuard,
+  validate({ body: setSiteAccessBodySchema }),
+  asyncHandler(async (req, res) => {
+    const { on } = req.body;
+
+    await setMaintenanceMode(on);
+
+    await prisma.billingAuditLogEntry.create({
+      data: {
+        action: on ? "site_access.blocked" : "site_access.unblocked",
+        details: on ? "Production site access blocked (kill switch engaged)" : "Production site access restored",
+      },
+    });
+
+    return res.json({ on });
   }),
 );

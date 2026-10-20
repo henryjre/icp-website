@@ -39,6 +39,12 @@ const envSchema = z.object({
   SUPERADMIN_EMAIL: z.string().email(),
   SUPERADMIN_PASSWORD_HASH: z.string().min(1),
   SUPERADMIN_JWT_SECRET: z.string().min(1),
+  // Flag file checked by both this server (killSwitch.ts) and nginx to block
+  // all production traffic. MUST default to a path under
+  // `/opt/icp-website/shared/`, which survives deploys, NOT a `releases/<n>/`
+  // path, which a deploy would silently replace/orphan. Overridable for
+  // local dev/test.
+  MAINTENANCE_FLAG_PATH: z.string().min(1).default("/opt/icp-website/shared/maintenance.flag"),
 });
 
 const parsed = envSchema.safeParse(process.env);

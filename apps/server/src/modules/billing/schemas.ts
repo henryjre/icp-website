@@ -33,3 +33,7 @@ export const uploadUrlBodySchema = z.object({
   fileName: z.string().min(1),
   mimeType: z.string().min(1),
 });
+
+export const setSiteAccessBodySchema = z.object({
+  on: z.boolean(),
+});
