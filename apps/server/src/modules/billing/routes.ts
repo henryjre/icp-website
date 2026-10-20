@@ -187,7 +187,7 @@ const hitpayPayCreateLimiter = rateLimit({
 });
 
 function billingAppBaseUrl(): string {
-  return (env.PUBLIC_SITE_URL ?? env.VITE_PUBLIC_SITE_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+  return env.BILLING_APP_URL.replace(/\/+$/, "");
 }
 
 billingRouter.post(

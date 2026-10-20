@@ -58,6 +58,14 @@ const envSchema = z.object({
   // production keys for go-live — see hitpayConstants.ts for sandbox setup.
   HITPAY_API_KEY: z.string().min(1),
   HITPAY_WEBHOOK_SALT: z.string().min(1),
+  // Base origin of the billing SPA (apps/billing), a SEPARATE host from
+  // PUBLIC_SITE_URL/VITE_PUBLIC_SITE_URL (apps/web, the main marketing
+  // site) — billing.icpfnetengineering.com in production, port 5174 in dev
+  // (see apps/billing/vite.config.ts's strictPort). Used to build the
+  // post-checkout redirect URL back to the billing app's /pay route; there
+  // is no other source of truth for this origin, so it's required rather
+  // than inventing a fallback onto the wrong app's URL.
+  BILLING_APP_URL: z.string().url(),
 });
 
 const parsed = envSchema.safeParse(process.env);

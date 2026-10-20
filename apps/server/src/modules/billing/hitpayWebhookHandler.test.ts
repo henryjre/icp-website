@@ -346,3 +346,89 @@ test("processHitPayWebhookPayload: unknown reference number is acknowledged with
     await cleanup();
   }
 });
+
+// THE DOUBLE-PAYMENT TEST — the design spec explicitly requires that a
+// second payment whose snapshot invoices are already Paid (e.g. a client
+// double-clicks "Pay now" and completes both payment requests) be "detected
+// as nothing left to mark, rather than double-processed." This simulates
+// invoice A already being Paid by an earlier/overlapping payment (out of
+// band, not via this handler) by the time THIS webhook — for a *different*
+// snapshot that also covers invoice A — is processed.
+test("processHitPayWebhookPayload: second payment against an already-Paid invoice is flagged, not double-processed", async (t) => {
+  if (skipIfProduction(t)) return;
+  await cleanup();
+
+  try {
+    const invoiceA = await prisma.invoice.create({
+      data: { year: YEAR_A, month: MONTH, amountCents: 100000, status: "Unpaid" },
+    });
+
+    const totalAmountCents = invoiceA.amountCents;
+    const feeCents = 1500;
+    const referenceNumber = "test-ref-double-payment";
+
+    const snapshot = await prisma.paymentRequestSnapshot.create({
+      data: {
+        hitpayReferenceNumber: referenceNumber,
+        invoiceIds: [invoiceA.id],
+        totalAmountCents,
+        feeCents,
+        method: "card",
+        status: "Pending",
+      },
+    });
+
+    // Simulate an earlier/overlapping payment already having succeeded for
+    // invoice A, out-of-band from this handler (e.g. a different snapshot's
+    // webhook landed first). Record a fixed paidAt so we can assert it is
+    // NOT clobbered by this second webhook below.
+    const earlierPaidAt = new Date("2097-11-01T00:00:00.000Z");
+    await prisma.invoice.update({
+      where: { id: invoiceA.id },
+      data: { status: "Paid", paidAt: earlierPaidAt },
+    });
+
+    const result = await processHitPayWebhookPayload(
+      completedPayload(referenceNumber, totalAmountCents + feeCents),
+    );
+
+    // HitPay did confirm a real completed payment for this snapshot, so the
+    // snapshot itself is still marked Completed (this webhook must not be
+    // reprocessed on redelivery) — but the audit trail must distinguish this
+    // from an ordinary successful payment.
+    assert.equal(result.outcome, "paid");
+
+    const [updatedA, updatedSnapshot] = await Promise.all([
+      prisma.invoice.findUniqueOrThrow({ where: { id: invoiceA.id } }),
+      prisma.paymentRequestSnapshot.findUniqueOrThrow({ where: { id: snapshot.id } }),
+    ]);
+
+    assert.equal(updatedA.status, "Paid");
+    assert.equal(
+      updatedA.paidAt?.getTime(),
+      earlierPaidAt.getTime(),
+      "the already-Paid invoice's paidAt must not be silently clobbered by this second webhook",
+    );
+    assert.equal(updatedSnapshot.status, "Completed");
+
+    const duplicateAuditEntries = await prisma.billingAuditLogEntry.findMany({
+      where: { action: "hitpay.possible_duplicate_payment", details: { contains: snapshot.id } },
+    });
+    assert.equal(
+      duplicateAuditEntries.length,
+      1,
+      "a distinct duplicate-payment audit action must be written when a snapshot invoice was already Paid",
+    );
+
+    const ordinaryAuditEntries = await prisma.billingAuditLogEntry.findMany({
+      where: { action: "invoice.paid_via_hitpay", details: { contains: snapshot.id } },
+    });
+    assert.equal(
+      ordinaryAuditEntries.length,
+      0,
+      "this must NOT also write an ordinary invoice.paid_via_hitpay row — the audit trail must not look like a normal successful payment",
+    );
+  } finally {
+    await cleanup();
+  }
+});

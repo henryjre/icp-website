@@ -159,10 +159,37 @@ export async function processHitPayWebhookPayload(
       return { outcome: "already_processed" as const };
     }
 
-    await tx.invoice.updateMany({
-      where: { id: { in: snapshot.invoiceIds } },
+    // Guard against the "two independent successful payments land against
+    // overlapping invoices" case from the design spec (e.g. a client
+    // double-clicks "Pay now" and completes both payment requests): only
+    // flip invoices that are still Unpaid. If some snapshot invoices were
+    // already Paid by the time this webhook landed (from an earlier or
+    // overlapping payment's webhook), `count` will be less than
+    // `snapshot.invoiceIds.length` — that must be flagged distinctly rather
+    // than silently recorded as an ordinary successful payment, since a real
+    // duplicate charge would otherwise be invisible in the audit trail.
+    const invoiceUpdateResult = await tx.invoice.updateMany({
+      where: { id: { in: snapshot.invoiceIds }, status: "Unpaid" },
       data: { status: "Paid", paidAt: new Date() },
     });
+
+    if (invoiceUpdateResult.count !== snapshot.invoiceIds.length) {
+      await tx.billingAuditLogEntry.create({
+        data: {
+          action: "hitpay.possible_duplicate_payment",
+          details:
+            `HitPay payment ${referenceNumber} (snapshot ${snapshot.id}): expected to mark ` +
+            `${snapshot.invoiceIds.length} invoice(s) Paid (${snapshot.invoiceIds.join(", ")}) but only ` +
+            `${invoiceUpdateResult.count} were still Unpaid — the rest were already Paid, likely from an ` +
+            `earlier or overlapping payment covering the same invoice(s). This payment of ` +
+            `${(expectedGrossCents / 100).toFixed(2)} PHP was confirmed by HitPay and the snapshot has been ` +
+            `marked Completed, but a possible duplicate real-world charge may need a manual refund via ` +
+            `HitPay's own dashboard. Flagged for manual review.`,
+        },
+      });
+
+      return { outcome: "paid" as const };
+    }
 
     await tx.billingAuditLogEntry.create({
       data: {
