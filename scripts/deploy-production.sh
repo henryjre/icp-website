@@ -117,6 +117,8 @@ mkdir "$CANDIDATE_DIR"
 git -C "$REPO_DIR" archive --format=tar "$COMMIT_SHA" | tar -xf - -C "$CANDIDATE_DIR"
 ln -s "$SHARED_DIR/.env" "$CANDIDATE_DIR/.env"
 ln -s "$SHARED_DIR/.env" "$CANDIDATE_DIR/apps/web/.env"
+ln -s "$SHARED_DIR/.env" "$CANDIDATE_DIR/apps/billing/.env"
+ln -s "$SHARED_DIR/.env" "$CANDIDATE_DIR/apps/admin/.env"
 
 echo "--- Installing candidate dependencies ---"
 pnpm --dir "$CANDIDATE_DIR" install --frozen-lockfile
@@ -125,12 +127,19 @@ echo "--- Generating Prisma Client and building candidate ---"
 pnpm --dir "$CANDIDATE_DIR" --filter @icp/server run prisma:generate
 pnpm --dir "$CANDIDATE_DIR" --filter @icp/server run build
 pnpm --dir "$CANDIDATE_DIR" --filter @icp/web run build
+pnpm --dir "$CANDIDATE_DIR" --filter @icp/billing run build
+pnpm --dir "$CANDIDATE_DIR" --filter @icp/admin run build
 
 # Nginx runs as www-data and must be able to traverse the release and read the
 # generated frontend without gaining access to the private shared environment.
-chmod 755 "$CANDIDATE_DIR" "$CANDIDATE_DIR/apps" "$CANDIDATE_DIR/apps/web"
+chmod 755 "$CANDIDATE_DIR" "$CANDIDATE_DIR/apps" "$CANDIDATE_DIR/apps/web" \
+  "$CANDIDATE_DIR/apps/billing" "$CANDIDATE_DIR/apps/admin"
 find "$CANDIDATE_DIR/apps/web/dist" -type d -exec chmod 755 {} +
 find "$CANDIDATE_DIR/apps/web/dist" -type f -exec chmod 644 {} +
+find "$CANDIDATE_DIR/apps/billing/dist" -type d -exec chmod 755 {} +
+find "$CANDIDATE_DIR/apps/billing/dist" -type f -exec chmod 644 {} +
+find "$CANDIDATE_DIR/apps/admin/dist" -type d -exec chmod 755 {} +
+find "$CANDIDATE_DIR/apps/admin/dist" -type f -exec chmod 644 {} +
 
 echo "--- Applying backward-compatible migrations ---"
 pnpm --dir "$CANDIDATE_DIR" --filter @icp/server run prisma:setup:prod
