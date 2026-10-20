@@ -37,6 +37,81 @@ Only after those checks and one successful Actions deployment should the unused
 legacy root files be removed. Keep `repo`, `releases`, `shared`, `current`,
 `web-assets-current`, `.env`, and `.deploy.lock`.
 
+## Billing and admin subdomains
+
+Two additional Vite SPAs are served from the same release, behind their own
+Nginx server blocks:
+
+- `deploy/nginx/billing.icpfnetengineering.com.conf` serves
+  `apps/billing` at `billing.icpfnetengineering.com`.
+- `deploy/nginx/admin.icpfnetengineering.com.conf` serves
+  `apps/admin` at `admin.icpfnetengineering.com`.
+
+Both follow the same release convention as `icp-website.conf`: `root` points
+at the app's `dist` directory under the `current` symlink, i.e.
+`/opt/icp-website/current/apps/billing/dist` and
+`/opt/icp-website/current/apps/admin/dist`. Because `current` is re-pointed
+atomically on each deploy (see `scripts/deploy-production.sh`), both dist
+roots flip to the new release at the same instant as `apps/web`.
+
+Neither config needs its own TLS certificate: both reuse the existing
+wildcard cert already referenced by `icp-website.conf`
+(`/etc/letsencrypt/live/icpf-wildcard/{fullchain,privkey}.pem`), which covers
+`*.icpfnetengineering.com`.
+
+`location /api/` on both subdomains proxies to the same `127.0.0.1:4000`
+backend as the main site — `/api/billing/*` routes live in the same Express
+app (`apps/server`), not a separate service. Both also use
+`try_files $uri $uri/ /index.html` for SPA (React Router) client-side
+routing.
+
+`admin.icpfnetengineering.com.conf` intentionally has no IP allowlist: the
+spec gates that surface by superadmin credentials (login + JWT), not network
+origin, so access control lives in the app, not Nginx. This is documented in
+the config itself as a deliberate choice.
+
+The build step on the droplet (currently run manually/via
+`scripts/deploy-production.sh`, which builds `@icp/web`) must also build the
+two new apps so their `dist/` output exists under the release directory
+before Nginx can serve them:
+
+```bash
+pnpm --filter @icp/billing run build
+pnpm --filter @icp/admin run build
+```
+
+### Maintenance kill switch
+
+The kill switch used by `icp-website.conf` (for the main site only — not the
+billing/admin subdomains) is driven by two paths under the shared,
+release-independent directory:
+
+- `shared/maintenance.flag` — presence of this file flips `icp-website.conf`
+  into maintenance mode (HTTP 503) for every request except the maintenance
+  page itself. It's toggled by the admin "site access" (kill switch) feature,
+  reading/writing the path from `MAINTENANCE_FLAG_PATH` (see below).
+- `shared/maintenance.html` — the static page served while the flag is
+  present, mapped via nginx's `error_page 503 /maintenance.html;` with
+  `root /opt/icp-website/shared;`.
+
+Both live in `shared/`, not inside a release directory, so toggling the
+switch is not undone or reset by the next deploy.
+
+### New environment variables (`shared/.env`)
+
+In addition to the variables already documented in the repo root
+`README.md`, production's `shared/.env` must also set:
+
+- `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD_HASH`, `SUPERADMIN_JWT_SECRET` —
+  superadmin credential for the admin app's login (see root `README.md` for
+  how to generate the password hash). This is a separate credential from any
+  `User` row with the `admin` role.
+- `MAINTENANCE_FLAG_PATH` — filesystem path to the kill-switch flag file;
+  defaults to `/opt/icp-website/shared/maintenance.flag`, matching the path
+  `icp-website.conf` checks, so it normally does not need to be overridden.
+- `DO_API_TOKEN`, `DO_DROPLET_ID` — DigitalOcean API token and droplet ID
+  used by the admin overview page to display droplet stats.
+
 ## Rollback and migrations
 
 Activation failures automatically restore the previous release and asset
