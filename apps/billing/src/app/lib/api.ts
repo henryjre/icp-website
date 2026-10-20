@@ -101,6 +101,15 @@ export async function downloadInvoicePdf(id: string): Promise<Blob> {
   return response.blob();
 }
 
+export type HitPayMethod = "card" | "gcash" | "qrph" | "instapay";
+
+export function createHitPayPaymentRequest(method: HitPayMethod): Promise<{ checkoutUrl: string }> {
+  return request<{ checkoutUrl: string }>("/billing/pay/create", {
+    method: "POST",
+    body: JSON.stringify({ method }),
+  });
+}
+
 export async function downloadStatementPdf(): Promise<Blob> {
   const response = await fetch(`${API_BASE_URL}/billing/invoices/statement/pdf`, { method: "GET" });
 
