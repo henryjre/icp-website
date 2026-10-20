@@ -2,12 +2,29 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { validate } from "../../middleware/validate.js";
-import { superadminLoginBodySchema } from "./schemas.js";
+import { HttpError } from "../../utils/httpError.js";
+import { prisma } from "../../lib/prisma.js";
+import { createPresignedUploadUrl, createPublicObjectUrl, withS3EnvironmentRoot } from "../../lib/s3.js";
+import {
+  createPaymentMethodBodySchema,
+  markPaidParamsSchema,
+  paymentMethodIdParamSchema,
+  superadminLoginBodySchema,
+  updatePaymentMethodBodySchema,
+  updateSubscriptionBodySchema,
+  uploadUrlBodySchema,
+} from "./schemas.js";
 import { signSuperadminToken, verifySuperadminCredentials } from "./superadminAuth.js";
+import { superadminGuard } from "./superadminGuard.js";
+import { getCurrentSubscriptionAmountCents, getOutstandingBalanceCents } from "./invoiceGeneration.js";
 
 export const billingRouter = Router();
 
 const INVALID_CREDENTIALS_MESSAGE = "Invalid credentials";
+
+function sanitizeFileName(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
 
 const superadminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -30,5 +47,164 @@ billingRouter.post(
     }
 
     return res.json({ token: signSuperadminToken() });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Public routes
+// ---------------------------------------------------------------------------
+
+function getNextBillingDate(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth() + 1, 1);
+}
+
+billingRouter.get(
+  "/overview",
+  asyncHandler(async (_req, res) => {
+    const [outstandingBalanceCents, paymentMethods] = await Promise.all([
+      getOutstandingBalanceCents(),
+      prisma.paymentMethod.findMany({ orderBy: { sortOrder: "asc" } }),
+    ]);
+
+    return res.json({
+      outstandingBalanceCents,
+      nextBillingDate: getNextBillingDate(),
+      paymentMethods,
+    });
+  }),
+);
+
+billingRouter.get(
+  "/invoices",
+  asyncHandler(async (_req, res) => {
+    const invoices = await prisma.invoice.findMany({
+      orderBy: [{ year: "desc" }, { month: "desc" }],
+    });
+
+    return res.json({ items: invoices, total: invoices.length });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Superadmin routes
+// ---------------------------------------------------------------------------
+
+billingRouter.post(
+  "/admin/invoices/:id/mark-paid",
+  superadminGuard,
+  validate({ params: markPaidParamsSchema }),
+  asyncHandler(async (req, res) => {
+    const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id } });
+    if (!invoice) {
+      throw new HttpError(404, "Invoice not found");
+    }
+
+    const updated = await prisma.invoice.update({
+      where: { id: invoice.id },
+      data: { status: "Paid", paidAt: new Date() },
+    });
+
+    await prisma.billingAuditLogEntry.create({
+      data: {
+        action: "invoice.marked_paid",
+        details: `Invoice ${invoice.year}-${invoice.month}`,
+      },
+    });
+
+    return res.json(updated);
+  }),
+);
+
+billingRouter.get(
+  "/admin/payment-methods",
+  superadminGuard,
+  asyncHandler(async (_req, res) => {
+    const items = await prisma.paymentMethod.findMany({ orderBy: { sortOrder: "asc" } });
+    return res.json({ items, total: items.length });
+  }),
+);
+
+billingRouter.post(
+  "/admin/payment-methods",
+  superadminGuard,
+  validate({ body: createPaymentMethodBodySchema }),
+  asyncHandler(async (req, res) => {
+    const paymentMethod = await prisma.paymentMethod.create({ data: req.body });
+    return res.status(201).json(paymentMethod);
+  }),
+);
+
+billingRouter.patch(
+  "/admin/payment-methods/:id",
+  superadminGuard,
+  validate({ params: paymentMethodIdParamSchema, body: updatePaymentMethodBodySchema }),
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.paymentMethod.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      throw new HttpError(404, "Payment method not found");
+    }
+
+    const updated = await prisma.paymentMethod.update({
+      where: { id: req.params.id },
+      data: req.body,
+    });
+
+    return res.json(updated);
+  }),
+);
+
+billingRouter.delete(
+  "/admin/payment-methods/:id",
+  superadminGuard,
+  validate({ params: paymentMethodIdParamSchema }),
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.paymentMethod.findUnique({ where: { id: req.params.id } });
+    if (!existing) {
+      throw new HttpError(404, "Payment method not found");
+    }
+
+    await prisma.paymentMethod.delete({ where: { id: req.params.id } });
+
+    return res.status(204).send();
+  }),
+);
+
+billingRouter.post(
+  "/admin/payment-methods/upload-url",
+  superadminGuard,
+  validate({ body: uploadUrlBodySchema }),
+  asyncHandler(async (req, res) => {
+    const { fileName, mimeType } = req.body;
+    const key = withS3EnvironmentRoot(`billing/payment-methods/${Date.now()}-${sanitizeFileName(fileName)}`);
+
+    const uploadUrl = await createPresignedUploadUrl({ key, mimeType, acl: "public-read" });
+    const publicUrl = createPublicObjectUrl(key);
+
+    return res.json({ uploadUrl, publicUrl });
+  }),
+);
+
+billingRouter.put(
+  "/admin/subscription",
+  superadminGuard,
+  validate({ body: updateSubscriptionBodySchema }),
+  asyncHandler(async (req, res) => {
+    const { amountCents } = req.body;
+
+    const config = await prisma.subscriptionConfig.create({
+      data: { amountCents, effectiveFrom: new Date() },
+    });
+
+    return res.status(201).json(config);
+  }),
+);
+
+billingRouter.get(
+  "/admin/subscription",
+  superadminGuard,
+  asyncHandler(async (_req, res) => {
+    const amountCents = await getCurrentSubscriptionAmountCents();
+    return res.json({ amountCents });
   }),
 );
