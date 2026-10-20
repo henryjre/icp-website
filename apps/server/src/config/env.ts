@@ -45,6 +45,11 @@ const envSchema = z.object({
   // path, which a deploy would silently replace/orphan. Overridable for
   // local dev/test.
   MAINTENANCE_FLAG_PATH: z.string().min(1).default("/opt/icp-website/shared/maintenance.flag"),
+  // DigitalOcean API access for the infra stats endpoint (Task 7). Spaces
+  // storage usage reuses S3_BUCKET/S3_ENDPOINT/etc above since DO Spaces is
+  // the same S3-compatible bucket already configured for object storage.
+  DO_API_TOKEN: z.string().min(1),
+  DO_DROPLET_ID: z.string().min(1),
 });
 
 const parsed = envSchema.safeParse(process.env);

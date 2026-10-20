@@ -19,6 +19,7 @@ import { signSuperadminToken, verifySuperadminCredentials } from "./superadminAu
 import { superadminGuard } from "./superadminGuard.js";
 import { getCurrentSubscriptionAmountCents, getOutstandingBalanceCents } from "./invoiceGeneration.js";
 import { isMaintenanceModeOn, setMaintenanceMode } from "./killSwitch.js";
+import { getCachedDoStats } from "./doStats.js";
 
 export const billingRouter = Router();
 
@@ -85,6 +86,33 @@ billingRouter.get(
     });
 
     return res.json({ items: invoices, total: invoices.length });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// DigitalOcean infra stats (Task 7): public, cached, rate-limited.
+// Never exposes the DO API token; degrades to 503 on upstream failure.
+// ---------------------------------------------------------------------------
+
+const doStatsLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many requests. Try again later." },
+});
+
+billingRouter.get(
+  "/do-stats",
+  doStatsLimiter,
+  asyncHandler(async (_req, res) => {
+    try {
+      const stats = await getCachedDoStats();
+      return res.json(stats);
+    } catch (error) {
+      console.error("Failed to fetch DigitalOcean stats", error instanceof Error ? error.message : error);
+      throw new HttpError(503, "Infrastructure stats are temporarily unavailable");
+    }
   }),
 );
 

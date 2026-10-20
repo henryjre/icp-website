@@ -1,0 +1,182 @@
+import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import { env } from "../../config/env.js";
+
+export interface DoStats {
+  cpuPercent: number;
+  ramUsedBytes: number;
+  ramTotalBytes: number;
+  diskUsedBytes: number;
+  diskTotalBytes: number;
+  spacesUsedBytes: number;
+}
+
+export type DoStatsFetchImpl = () => Promise<DoStats>;
+
+const CACHE_TTL_MS = 45_000;
+
+let cache: { value: DoStats; fetchedAt: number } | null = null;
+
+/**
+ * Test-only escape hatch: clears the in-memory cache so each test can start
+ * from a clean slate. Never call this from production code paths.
+ */
+export function __resetDoStatsCacheForTest(): void {
+  cache = null;
+}
+
+/**
+ * Returns the latest DigitalOcean infrastructure stats, served from an
+ * in-memory cache when the cached value is still within the TTL window.
+ *
+ * This function intentionally contains NO I/O itself — it only decides
+ * whether the cache is fresh and, if not, delegates to `fetchImpl` (which
+ * defaults to the real DO API + Spaces calls in `fetchDoStatsFromDigitalOcean`).
+ * This separation is what makes the caching behavior cheaply and
+ * deterministically testable via dependency injection.
+ */
+export async function getCachedDoStats(
+  options: { fetchImpl?: DoStatsFetchImpl } = {},
+): Promise<DoStats> {
+  const fetchImpl = options.fetchImpl ?? fetchDoStatsFromDigitalOcean;
+
+  const now = Date.now();
+  if (cache && now - cache.fetchedAt < CACHE_TTL_MS) {
+    return cache.value;
+  }
+
+  const value = await fetchImpl();
+  cache = { value, fetchedAt: now };
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// Real I/O: DigitalOcean API + Spaces calls (not exercised by unit tests).
+//
+// NOTE for verification against a real DO account — see task report for the
+// full rationale. Summary of calls made here:
+//   1. GET https://api.digitalocean.com/v2/droplets/{DO_DROPLET_ID}
+//      -> droplet.size.memory (MB) and droplet.size.disk (GB) for totals.
+//   2. GET https://api.digitalocean.com/v2/monitoring/metrics/droplet/cpu
+//      and .../memory_total, .../memory_available, .../filesystem_size,
+//      .../filesystem_free  (query params: host_id=<droplet id>,
+//      start=<now-5m>, end=<now>), taking the most recent data point of
+//      each series.
+//   3. S3-compatible ListObjectsV2 against the Spaces bucket (env.S3_BUCKET),
+//      reusing the same endpoint/region/credentials pattern as lib/s3.ts,
+//      summing `Size` across all pages.
+// ---------------------------------------------------------------------------
+
+const DO_API_BASE = "https://api.digitalocean.com/v2";
+
+// Dedicated S3 client for Spaces usage accounting. Mirrors the construction
+// in lib/s3.ts exactly (same env vars), but is kept local to this module
+// rather than imported from lib/s3.ts, since lib/s3.ts does not export its
+// client instance (only higher-level helpers scoped to presigned URLs for
+// the billing object-storage use case). Same bucket (env.S3_BUCKET) is
+// reused per the plan's guidance — no separate DO_SPACES_BUCKET env var.
+const spacesClient = new S3Client({
+  endpoint: env.S3_ENDPOINT,
+  region: env.S3_REGION,
+  credentials: {
+    accessKeyId: env.S3_ACCESS_KEY_ID,
+    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+  },
+  forcePathStyle: false,
+});
+
+async function doApiGet(path: string): Promise<unknown> {
+  const response = await fetch(`${DO_API_BASE}${path}`, {
+    headers: {
+      Authorization: `Bearer ${env.DO_API_TOKEN}`,
+    },
+  });
+
+  if (!response.ok) {
+    // Never include response body or token in the thrown error — DO error
+    // payloads could echo back request details, and we must not risk
+    // leaking anything sensitive to callers/logs downstream.
+    throw new Error(`DigitalOcean API request failed with status ${response.status}`);
+  }
+
+  return response.json();
+}
+
+function latestMetricValue(metricsResponse: unknown): number | null {
+  // Shape (per DO monitoring API docs): { data: { result: [ { values: [[ts, "value"], ...] } ] } }
+  const result = (metricsResponse as any)?.data?.result;
+  if (!Array.isArray(result) || result.length === 0) return null;
+
+  const values = result[0]?.values;
+  if (!Array.isArray(values) || values.length === 0) return null;
+
+  const lastPoint = values[values.length - 1];
+  const raw = lastPoint?.[1];
+  const parsed = typeof raw === "string" ? Number.parseFloat(raw) : Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function fetchDropletMetric(metricName: string, dropletId: string): Promise<number | null> {
+  const end = Math.floor(Date.now() / 1000);
+  const start = end - 300; // last 5 minutes, take the most recent point
+  const query = new URLSearchParams({
+    host_id: dropletId,
+    start: String(start),
+    end: String(end),
+  });
+
+  const response = await doApiGet(`/monitoring/metrics/droplet/${metricName}?${query.toString()}`);
+  return latestMetricValue(response);
+}
+
+async function fetchSpacesUsedBytes(): Promise<number> {
+  let totalBytes = 0;
+  let continuationToken: string | undefined;
+
+  do {
+    const page = await spacesClient.send(
+      new ListObjectsV2Command({
+        Bucket: env.S3_BUCKET,
+        ContinuationToken: continuationToken,
+      }),
+    );
+
+    for (const object of page.Contents ?? []) {
+      totalBytes += object.Size ?? 0;
+    }
+
+    continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (continuationToken);
+
+  return totalBytes;
+}
+
+export async function fetchDoStatsFromDigitalOcean(): Promise<DoStats> {
+  const dropletId = env.DO_DROPLET_ID;
+
+  const [droplet, cpuPercent, memoryTotalBytes, memoryAvailableBytes, diskTotalBytes, diskFreeBytes, spacesUsedBytes] =
+    await Promise.all([
+      doApiGet(`/droplets/${dropletId}`),
+      fetchDropletMetric("cpu", dropletId),
+      fetchDropletMetric("memory_total", dropletId),
+      fetchDropletMetric("memory_available", dropletId),
+      fetchDropletMetric("filesystem_size", dropletId),
+      fetchDropletMetric("filesystem_free", dropletId),
+      fetchSpacesUsedBytes(),
+    ]);
+
+  const size = (droplet as any)?.droplet?.size;
+  const ramTotalBytes = memoryTotalBytes ?? (typeof size?.memory === "number" ? size.memory * 1024 * 1024 : 0);
+  const diskTotalBytesFinal = diskTotalBytes ?? (typeof size?.disk === "number" ? size.disk * 1024 * 1024 * 1024 : 0);
+
+  const ramUsedBytes = memoryAvailableBytes !== null ? Math.max(ramTotalBytes - memoryAvailableBytes, 0) : 0;
+  const diskUsedBytes = diskFreeBytes !== null ? Math.max(diskTotalBytesFinal - diskFreeBytes, 0) : 0;
+
+  return {
+    cpuPercent: cpuPercent ?? 0,
+    ramUsedBytes,
+    ramTotalBytes,
+    diskUsedBytes,
+    diskTotalBytes: diskTotalBytesFinal,
+    spacesUsedBytes,
+  };
+}
