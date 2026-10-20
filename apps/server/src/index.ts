@@ -1,6 +1,8 @@
 import { env } from "./config/env.js";
 import { createApp } from "./app.js";
 import { prisma } from "./lib/prisma.js";
+import { shouldRunOnThisWorker, startBillingCron } from "./modules/billing/cron.js";
+import { backfillInvoicesSinceMarch2026 } from "./modules/billing/invoiceGeneration.js";
 
 const app = createApp();
 let isShuttingDown = false;
@@ -11,6 +13,11 @@ const server = app.listen(env.PORT, async () => {
     await prisma.$queryRaw`SELECT 1`;
     if (typeof process.send === "function") {
       process.send("ready");
+    }
+
+    if (shouldRunOnThisWorker()) {
+      await backfillInvoicesSinceMarch2026();
+      startBillingCron();
     }
   } catch (error) {
     console.error("Database readiness check failed during startup", error);
