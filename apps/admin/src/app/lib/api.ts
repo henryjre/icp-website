@@ -73,6 +73,46 @@ export interface LoginResponse {
   token: string;
 }
 
+export type InvoiceStatus = "Unpaid" | "Paid";
+
+export interface Invoice {
+  id: string;
+  year: number;
+  month: number;
+  amountCents: number;
+  status: InvoiceStatus;
+  paidAt: string | null;
+}
+
+interface InvoiceListResponse {
+  items: Invoice[];
+  total: number;
+}
+
+export interface PaymentMethodListResponse {
+  items: PaymentMethod[];
+  total: number;
+}
+
+export interface CreatePaymentMethodInput {
+  type: PaymentMethodType;
+  label: string;
+  details: string;
+  imageUrl?: string;
+  sortOrder?: number;
+}
+
+export type UpdatePaymentMethodInput = Partial<CreatePaymentMethodInput>;
+
+export interface SubscriptionConfig {
+  amountCents: number;
+}
+
+export interface UploadUrlResponse {
+  uploadUrl: string;
+  publicUrl: string;
+}
+
 export function login(email: string, password: string): Promise<LoginResponse> {
   return request<LoginResponse>("/billing/admin/login", {
     method: "POST",
@@ -88,6 +128,10 @@ export function fetchDoStats(): Promise<DoStats> {
   return request<DoStats>("/billing/do-stats", { method: "GET" });
 }
 
+export function fetchInvoices(): Promise<InvoiceListResponse> {
+  return request<InvoiceListResponse>("/billing/invoices", { method: "GET" });
+}
+
 // Reserved for Tasks 13-14 (admin-only mutations): a thin helper for
 // attaching the bearer token to a request once those pages exist.
 export function requestWithAuth<T>(path: string, token: string, init?: RequestInit): Promise<T> {
@@ -98,4 +142,88 @@ export function requestWithAuth<T>(path: string, token: string, init?: RequestIn
       ...init?.headers,
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// Payment methods (Task 13)
+// ---------------------------------------------------------------------------
+
+export function fetchPaymentMethods(token: string): Promise<PaymentMethodListResponse> {
+  return requestWithAuth<PaymentMethodListResponse>("/billing/admin/payment-methods", token, { method: "GET" });
+}
+
+export function createPaymentMethod(token: string, input: CreatePaymentMethodInput): Promise<PaymentMethod> {
+  return requestWithAuth<PaymentMethod>("/billing/admin/payment-methods", token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updatePaymentMethod(
+  token: string,
+  id: string,
+  input: UpdatePaymentMethodInput,
+): Promise<PaymentMethod> {
+  return requestWithAuth<PaymentMethod>(`/billing/admin/payment-methods/${id}`, token, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deletePaymentMethod(token: string, id: string): Promise<void> {
+  return requestWithAuth<void>(`/billing/admin/payment-methods/${id}`, token, { method: "DELETE" });
+}
+
+export function requestPaymentMethodUploadUrl(
+  token: string,
+  fileName: string,
+  mimeType: string,
+): Promise<UploadUrlResponse> {
+  return requestWithAuth<UploadUrlResponse>("/billing/admin/payment-methods/upload-url", token, {
+    method: "POST",
+    body: JSON.stringify({ fileName, mimeType }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Subscription (Task 13)
+// ---------------------------------------------------------------------------
+
+export function fetchSubscription(token: string): Promise<SubscriptionConfig> {
+  return requestWithAuth<SubscriptionConfig>("/billing/admin/subscription", token, { method: "GET" });
+}
+
+export function updateSubscription(token: string, amountCents: number): Promise<SubscriptionConfig> {
+  return requestWithAuth<SubscriptionConfig>("/billing/admin/subscription", token, {
+    method: "PUT",
+    body: JSON.stringify({ amountCents }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Invoices — admin actions (Task 13)
+// ---------------------------------------------------------------------------
+
+export function markInvoicePaid(token: string, id: string): Promise<Invoice> {
+  return requestWithAuth<Invoice>(`/billing/admin/invoices/${id}/mark-paid`, token, { method: "POST" });
+}
+
+/**
+ * Downloads an invoice PDF as a Blob. The endpoint requires a bearer
+ * token, so it cannot be linked to directly with a plain <a href> — the
+ * caller is responsible for turning the Blob into an object URL and
+ * triggering a download (or opening it) in the browser.
+ */
+export async function downloadInvoicePdf(token: string, id: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/billing/admin/invoices/${id}/pdf`, {
+    method: "GET",
+    headers: authHeaders(token),
+  });
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new ApiClientError(response.status, body?.message ?? "Failed to download invoice PDF");
+  }
+
+  return response.blob();
 }

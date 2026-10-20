@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { useAuth } from "../lib/authContext";
 import {
   ApiClientError,
@@ -111,6 +112,20 @@ export default function Overview() {
           <div>
             <h1 className="text-xl font-semibold text-slate-900">ICP-FNET Engineering Admin</h1>
             <p className="text-sm text-slate-500">Account overview</p>
+            <nav className="mt-3 flex gap-4 text-sm font-medium text-slate-500">
+              <Link to="/" className="text-slate-900">
+                Overview
+              </Link>
+              <Link to="/payment-methods" className="hover:text-slate-900">
+                Payment Methods
+              </Link>
+              <Link to="/subscription" className="hover:text-slate-900">
+                Subscription
+              </Link>
+              <Link to="/invoices" className="hover:text-slate-900">
+                Invoices
+              </Link>
+            </nav>
           </div>
           <button
             type="button"
