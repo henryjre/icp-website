@@ -66,15 +66,21 @@ function getNextBillingDate(): Date {
 billingRouter.get(
   "/overview",
   asyncHandler(async (_req, res) => {
-    const [outstandingBalanceCents, paymentMethods] = await Promise.all([
+    const [outstandingBalanceCents, paymentMethods, lastPaidInvoice] = await Promise.all([
       getOutstandingBalanceCents(),
       prisma.paymentMethod.findMany({ orderBy: { sortOrder: "asc" } }),
+      prisma.invoice.findFirst({
+        where: { status: "Paid" },
+        orderBy: { paidAt: "desc" },
+        select: { paidAt: true },
+      }),
     ]);
 
     return res.json({
       outstandingBalanceCents,
       nextBillingDate: getNextBillingDate(),
       paymentMethods,
+      lastPaymentReceivedAt: lastPaidInvoice?.paidAt ?? null,
     });
   }),
 );
