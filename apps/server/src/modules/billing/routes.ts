@@ -168,6 +168,14 @@ billingRouter.post(
   validate({ body: createPaymentMethodBodySchema }),
   asyncHandler(async (req, res) => {
     const paymentMethod = await prisma.paymentMethod.create({ data: req.body });
+
+    await prisma.billingAuditLogEntry.create({
+      data: {
+        action: "payment_method.created",
+        details: `${paymentMethod.type}: ${paymentMethod.label}`,
+      },
+    });
+
     return res.status(201).json(paymentMethod);
   }),
 );
@@ -187,6 +195,13 @@ billingRouter.patch(
       data: req.body,
     });
 
+    await prisma.billingAuditLogEntry.create({
+      data: {
+        action: "payment_method.updated",
+        details: `${updated.type}: ${updated.label}`,
+      },
+    });
+
     return res.json(updated);
   }),
 );
@@ -202,6 +217,13 @@ billingRouter.delete(
     }
 
     await prisma.paymentMethod.delete({ where: { id: req.params.id } });
+
+    await prisma.billingAuditLogEntry.create({
+      data: {
+        action: "payment_method.deleted",
+        details: `${existing.type}: ${existing.label}`,
+      },
+    });
 
     return res.status(204).send();
   }),
@@ -231,6 +253,13 @@ billingRouter.put(
 
     const config = await prisma.subscriptionConfig.create({
       data: { amountCents, effectiveFrom: new Date() },
+    });
+
+    await prisma.billingAuditLogEntry.create({
+      data: {
+        action: "subscription.amount_changed",
+        details: `New monthly amount: ${(amountCents / 100).toFixed(2)} PHP (effective next billing cycle)`,
+      },
     });
 
     return res.status(201).json(config);
