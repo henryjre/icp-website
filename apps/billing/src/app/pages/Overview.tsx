@@ -9,7 +9,6 @@ import {
   type BillingOverview,
   type DoStats,
   type Invoice,
-  type PaymentMethod,
 } from "../lib/api";
 import { Sidebar } from "../components/Sidebar";
 
@@ -83,39 +82,6 @@ function UsageMeter({
   );
 }
 
-const METHOD_ICON: Record<PaymentMethod["type"], { bg: string; fg: string; path: JSX.Element }> = {
-  Bank: {
-    bg: "#e8edfc",
-    fg: "#1a237e",
-    path: (
-      <>
-        <rect x="3" y="7" width="18" height="12" rx="1" />
-        <path d="M3 10h18M7 15h4" />
-      </>
-    ),
-  },
-  QRPh: {
-    bg: "#d6f0fb",
-    fg: "#29aae2",
-    path: (
-      <>
-        <rect x="4" y="4" width="16" height="16" rx="2" />
-        <path d="M9 9h.01M15 9h.01M9 15h.01M15 15h.01" />
-      </>
-    ),
-  },
-  Ewallet: {
-    bg: "#e8f6e0",
-    fg: "#59aa38",
-    path: (
-      <>
-        <rect x="2" y="6" width="20" height="14" rx="2" />
-        <circle cx="17" cy="13" r="2" />
-      </>
-    ),
-  },
-};
-
 function statusAccent(status: Invoice["status"]) {
   return status === "Paid"
     ? { bar: "#6cc24a", dot: "#6cc24a", text: "#59aa38", bg: "#e8f6e0", label: "Paid" }
@@ -175,7 +141,6 @@ export default function Overview() {
   }, []);
 
   const unpaidCount = recentInvoices?.filter((i) => i.status === "Unpaid").length ?? 0;
-  const paymentMethods = overview?.paymentMethods ?? [];
 
   async function handleDownloadStatement() {
     setStatementError(null);
@@ -297,37 +262,6 @@ export default function Overview() {
                 ) : null}
               </div>
             </div>
-
-            {/* Ways to pay — compact strip */}
-            {paymentMethods.length > 0 ? (
-              <div className="animate-[riseIn_0.5s_cubic-bezier(0.25,0.46,0.45,0.94)_0.16s_both] flex flex-wrap items-center gap-4 rounded-2xl border border-brand-border bg-white px-5 py-4">
-                <span className="whitespace-nowrap text-xs font-bold text-brand-primary">Ways to pay</span>
-                <div className="flex flex-1 flex-wrap items-center gap-3">
-                  {paymentMethods.map((method) => {
-                    const icon = METHOD_ICON[method.type];
-                    return (
-                      <div key={method.id} className="flex items-center gap-1.5 text-xs text-brand-text-muted">
-                        <span
-                          className="flex h-[22px] w-[22px] items-center justify-center rounded-md"
-                          style={{ backgroundColor: icon.bg }}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={icon.fg} strokeWidth={2.5}>
-                            {icon.path}
-                          </svg>
-                        </span>
-                        {method.label}
-                      </div>
-                    );
-                  })}
-                </div>
-                <Link
-                  to="/payment-methods"
-                  className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-secondary transition-colors hover:bg-brand-bg"
-                >
-                  View details →
-                </Link>
-              </div>
-            ) : null}
 
             {/* Recent invoices preview */}
             {recentInvoices && recentInvoices.length > 0 ? (

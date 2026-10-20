@@ -4,7 +4,6 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { AuthProvider, RequireAuth } from "./app/lib/authContext";
 import Login from "./app/pages/Login";
 import Overview from "./app/pages/Overview";
-import PaymentMethods from "./app/pages/PaymentMethods";
 import Subscription from "./app/pages/Subscription";
 import Invoices from "./app/pages/Invoices";
 import AuditLog from "./app/pages/AuditLog";
@@ -22,14 +21,6 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
             element={
               <RequireAuth>
                 <Overview />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/payment-methods"
-            element={
-              <RequireAuth>
-                <PaymentMethods />
               </RequireAuth>
             }
           />

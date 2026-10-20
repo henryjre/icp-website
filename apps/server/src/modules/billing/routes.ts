@@ -6,17 +6,12 @@ import { validate } from "../../middleware/validate.js";
 import { HttpError } from "../../utils/httpError.js";
 import { prisma } from "../../lib/prisma.js";
 import { env } from "../../config/env.js";
-import { createPresignedUploadUrl, createPublicObjectUrl, withS3EnvironmentRoot } from "../../lib/s3.js";
 import {
-  createPaymentMethodBodySchema,
   createPaymentRequestBodySchema,
   markPaidParamsSchema,
-  paymentMethodIdParamSchema,
   setSiteAccessBodySchema,
   superadminLoginBodySchema,
-  updatePaymentMethodBodySchema,
   updateSubscriptionBodySchema,
-  uploadUrlBodySchema,
 } from "./schemas.js";
 import { signSuperadminToken, verifySuperadminCredentials } from "./superadminAuth.js";
 import { superadminGuard } from "./superadminGuard.js";
@@ -31,10 +26,6 @@ import { processHitPayWebhookPayload } from "./hitpayWebhookHandler.js";
 export const billingRouter = Router();
 
 const INVALID_CREDENTIALS_MESSAGE = "Invalid credentials";
-
-function sanitizeFileName(value: string): string {
-  return value.replace(/[^a-zA-Z0-9._-]/g, "_");
-}
 
 const superadminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -314,97 +305,6 @@ billingRouter.post(
     });
 
     return res.json(updated);
-  }),
-);
-
-billingRouter.get(
-  "/admin/payment-methods",
-  superadminGuard,
-  asyncHandler(async (_req, res) => {
-    const items = await prisma.paymentMethod.findMany({ orderBy: { sortOrder: "asc" } });
-    return res.json({ items, total: items.length });
-  }),
-);
-
-billingRouter.post(
-  "/admin/payment-methods",
-  superadminGuard,
-  validate({ body: createPaymentMethodBodySchema }),
-  asyncHandler(async (req, res) => {
-    const paymentMethod = await prisma.paymentMethod.create({ data: req.body });
-
-    await prisma.billingAuditLogEntry.create({
-      data: {
-        action: "payment_method.created",
-        details: `${paymentMethod.type}: ${paymentMethod.label}`,
-      },
-    });
-
-    return res.status(201).json(paymentMethod);
-  }),
-);
-
-billingRouter.patch(
-  "/admin/payment-methods/:id",
-  superadminGuard,
-  validate({ params: paymentMethodIdParamSchema, body: updatePaymentMethodBodySchema }),
-  asyncHandler(async (req, res) => {
-    const existing = await prisma.paymentMethod.findUnique({ where: { id: req.params.id } });
-    if (!existing) {
-      throw new HttpError(404, "Payment method not found");
-    }
-
-    const updated = await prisma.paymentMethod.update({
-      where: { id: req.params.id },
-      data: req.body,
-    });
-
-    await prisma.billingAuditLogEntry.create({
-      data: {
-        action: "payment_method.updated",
-        details: `${updated.type}: ${updated.label}`,
-      },
-    });
-
-    return res.json(updated);
-  }),
-);
-
-billingRouter.delete(
-  "/admin/payment-methods/:id",
-  superadminGuard,
-  validate({ params: paymentMethodIdParamSchema }),
-  asyncHandler(async (req, res) => {
-    const existing = await prisma.paymentMethod.findUnique({ where: { id: req.params.id } });
-    if (!existing) {
-      throw new HttpError(404, "Payment method not found");
-    }
-
-    await prisma.paymentMethod.delete({ where: { id: req.params.id } });
-
-    await prisma.billingAuditLogEntry.create({
-      data: {
-        action: "payment_method.deleted",
-        details: `${existing.type}: ${existing.label}`,
-      },
-    });
-
-    return res.status(204).send();
-  }),
-);
-
-billingRouter.post(
-  "/admin/payment-methods/upload-url",
-  superadminGuard,
-  validate({ body: uploadUrlBodySchema }),
-  asyncHandler(async (req, res) => {
-    const { fileName, mimeType } = req.body;
-    const key = withS3EnvironmentRoot(`billing/payment-methods/${Date.now()}-${sanitizeFileName(fileName)}`);
-
-    const uploadUrl = await createPresignedUploadUrl({ key, mimeType, acl: "public-read" });
-    const publicUrl = createPublicObjectUrl(key);
-
-    return res.json({ uploadUrl, publicUrl });
   }),
 );
 
