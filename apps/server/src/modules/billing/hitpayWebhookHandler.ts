@@ -103,9 +103,13 @@ export async function processHitPayWebhookPayload(
     return { outcome: "unknown_reference" };
   }
 
-  // Idempotency check FIRST, before any other mutation or even the amount
-  // check below — a redelivered webhook for an already-completed payment
-  // must be a pure no-op.
+  // Fast-path idempotency check before the amount comparison below — a
+  // redelivered webhook for an already-completed payment should short
+  // circuit without even parsing the payload. This is NOT sufficient on its
+  // own to guarantee idempotency under concurrent delivery: two concurrent
+  // calls could both read `status: "Pending"` here before either commits.
+  // The authoritative, race-safe check is the atomic conditional update
+  // inside the transaction below.
   if (snapshot.status === "Completed") {
     return { outcome: "already_processed" };
   }
@@ -133,11 +137,27 @@ export async function processHitPayWebhookPayload(
     return { outcome: "amount_mismatch" };
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.paymentRequestSnapshot.update({
-      where: { id: snapshot.id },
+  const transactionOutcome = await prisma.$transaction(async (tx) => {
+    // Atomic conditional update: only succeeds (count === 1) if this
+    // execution is the one that wins the race to flip the snapshot from
+    // "not Completed" to "Completed". Under concurrent webhook redelivery
+    // (HitPay is known to retry, and two app instances could both receive
+    // the same delivery), two calls could both have read `status: "Pending"`
+    // from the pre-transaction lookup above before either commits — this
+    // `updateMany` with a `status: { not: "Completed" }` guard is what
+    // actually prevents both from proceeding to double-write the invoice
+    // mutation and the audit log row.
+    const result = await tx.paymentRequestSnapshot.updateMany({
+      where: { id: snapshot.id, status: { not: "Completed" } },
       data: { status: "Completed", completedAt: new Date() },
     });
+
+    if (result.count === 0) {
+      // Another concurrent delivery already completed this snapshot between
+      // our pre-transaction lookup and this update — no-op, do not touch
+      // invoices or write a second audit row.
+      return { outcome: "already_processed" as const };
+    }
 
     await tx.invoice.updateMany({
       where: { id: { in: snapshot.invoiceIds } },
@@ -153,7 +173,9 @@ export async function processHitPayWebhookPayload(
           `(${snapshot.invoiceIds.join(", ")})`,
       },
     });
+
+    return { outcome: "paid" as const };
   });
 
-  return { outcome: "paid" };
+  return { outcome: transactionOutcome.outcome };
 }

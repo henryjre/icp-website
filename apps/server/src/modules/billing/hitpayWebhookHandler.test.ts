@@ -23,7 +23,11 @@ function skipIfProduction(t: TestContext): boolean {
 }
 
 async function cleanup(): Promise<void> {
-  await prisma.invoice.deleteMany({ where: { year: { in: [YEAR_A, YEAR_B, YEAR_C] } } });
+  // Scoped to year AND month (not just year) — `invoiceGeneration.test.ts`
+  // uses its own sentinel invoices at year 2099/month 12 concurrently (the
+  // test runner runs test files in parallel processes), and a year-only
+  // filter here would delete that file's in-flight rows out from under it.
+  await prisma.invoice.deleteMany({ where: { year: { in: [YEAR_A, YEAR_B, YEAR_C] }, month: MONTH } });
   await prisma.paymentRequestSnapshot.deleteMany({ where: { hitpayReferenceNumber: { startsWith: "test-ref-" } } });
   // Audit log rows are never updated/deleted by the handler itself (by
   // design — it's an append-only trail), so this suite must clean up its
@@ -215,6 +219,69 @@ test("processHitPayWebhookPayload: idempotency — processing the same completed
 
     const updatedA = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceA.id } });
     assert.equal(updatedA.status, "Paid");
+  } finally {
+    await cleanup();
+  }
+});
+
+// THE CONCURRENCY TEST — exercises genuine concurrent execution (via
+// Promise.all), not just sequential redelivery (the idempotency test above
+// already covers that). HitPay is known to retry webhook deliveries, and
+// two app instances could both receive the same delivery at nearly the same
+// time. Two concurrent calls could both read `status: "Pending"` from the
+// pre-transaction lookup before either commits; the atomic conditional
+// `updateMany` guard (`status: { not: "Completed" }`) inside the
+// transaction is what must ensure only one of them actually proceeds to
+// mark invoices paid and write the audit log row.
+test("processHitPayWebhookPayload: concurrent redelivery only processes once", async (t) => {
+  if (skipIfProduction(t)) return;
+  await cleanup();
+
+  try {
+    const invoiceA = await prisma.invoice.create({
+      data: { year: YEAR_A, month: MONTH, amountCents: 100000, status: "Unpaid" },
+    });
+
+    const totalAmountCents = invoiceA.amountCents;
+    const feeCents = 1500;
+    const referenceNumber = "test-ref-concurrency";
+
+    await prisma.paymentRequestSnapshot.create({
+      data: {
+        hitpayReferenceNumber: referenceNumber,
+        invoiceIds: [invoiceA.id],
+        totalAmountCents,
+        feeCents,
+        method: "card",
+        status: "Pending",
+      },
+    });
+
+    const payload = completedPayload(referenceNumber, totalAmountCents + feeCents);
+
+    const [resultOne, resultTwo] = await Promise.all([
+      processHitPayWebhookPayload(payload),
+      processHitPayWebhookPayload(payload),
+    ]);
+
+    const outcomes = [resultOne.outcome, resultTwo.outcome].sort();
+    assert.deepEqual(
+      outcomes,
+      ["already_processed", "paid"],
+      "exactly one concurrent call must win and process the payment; the other must detect the race and no-op",
+    );
+
+    const updatedA = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceA.id } });
+    assert.equal(updatedA.status, "Paid", "invoice must end up Paid exactly once, not left Unpaid or double-processed");
+
+    const auditEntries = await prisma.billingAuditLogEntry.findMany({
+      where: { action: "invoice.paid_via_hitpay", details: { contains: referenceNumber } },
+    });
+    assert.equal(
+      auditEntries.length,
+      1,
+      "exactly one invoice.paid_via_hitpay audit row must exist, never two from a lost idempotency race",
+    );
   } finally {
     await cleanup();
   }
