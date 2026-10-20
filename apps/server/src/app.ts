@@ -9,6 +9,12 @@ import { prisma } from "./lib/prisma.js";
 export function createApp() {
   const app = express();
 
+  // Trust the first proxy hop (nginx). Without this, req.ip (and thus
+  // express-rate-limit's default IP-based keying) always resolves to
+  // nginx's own loopback address, bucketing every client into a single
+  // shared rate-limit counter instead of one per real client IP.
+  app.set("trust proxy", 1);
+
   app.use(cors());
   app.use(express.json({ limit: "10mb" }));
   app.use(requestLogger);
