@@ -16,8 +16,23 @@ const server = app.listen(env.PORT, async () => {
     }
 
     if (shouldRunOnThisWorker()) {
-      await backfillInvoicesSinceMarch2026();
-      startBillingCron();
+      try {
+        await backfillInvoicesSinceMarch2026();
+        startBillingCron();
+      } catch (billingError) {
+        // Billing startup (backfill/cron) depends on a seeded
+        // SubscriptionConfig row, which does not exist on a fresh
+        // production database until an admin sets it via the admin
+        // dashboard's Subscription page. That must not prevent the core
+        // site/API from booting — billing routes will simply 500 until a
+        // SubscriptionConfig row exists, which is an acceptable degraded
+        // state, but the whole server refusing to boot (or crash-looping)
+        // is not.
+        console.error(
+          "Billing startup failed; billing features may be degraded until a SubscriptionConfig row is seeded via the admin dashboard",
+          billingError,
+        );
+      }
     }
   } catch (error) {
     console.error("Database readiness check failed during startup", error);

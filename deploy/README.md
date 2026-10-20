@@ -112,6 +112,30 @@ In addition to the variables already documented in the repo root
 - `DO_API_TOKEN`, `DO_DROPLET_ID` — DigitalOcean API token and droplet ID
   used by the admin overview page to display droplet stats.
 
+Before the first deploy of this branch, make sure `shared/.env` has all of
+the above set (`SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD_HASH`,
+`SUPERADMIN_JWT_SECRET`, `MAINTENANCE_FLAG_PATH`, `DO_API_TOKEN`,
+`DO_DROPLET_ID`).
+
+### Seeding the initial subscription amount
+
+There is no `SubscriptionConfig` row in a fresh database, and nothing
+creates one automatically. The server tolerates this at boot (billing
+startup — the invoice backfill and monthly cron — is isolated in its own
+try/catch so a missing `SubscriptionConfig` only degrades billing
+features, not the whole server), but invoice generation needs one to exist
+before it runs.
+
+After the first successful deploy, log into the admin dashboard
+(`admin.icpfnetengineering.com`) and set the starting amount via the
+Subscription page. `PUT /admin/subscription` does a plain `create` with no
+dependency on a prior row, so this works identically whether it is the
+first row ever created or a later change — no separate seed script or
+migration is needed. Do this before the 1st of the next month, since the
+billing cron will attempt to generate an invoice then regardless of
+whether the amount has been set yet (and will simply fail/log an error
+until it has).
+
 ## Rollback and migrations
 
 Activation failures automatically restore the previous release and asset
