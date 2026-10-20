@@ -50,6 +50,14 @@ const envSchema = z.object({
   // the same S3-compatible bucket already configured for object storage.
   DO_API_TOKEN: z.string().min(1),
   DO_DROPLET_ID: z.string().min(1),
+  // HitPay payment gateway credentials (Task 3+). HITPAY_API_KEY is the
+  // Business API Key used as the X-BUSINESS-API-KEY header when calling
+  // HitPay's payment-requests API. HITPAY_WEBHOOK_SALT is the webhook salt
+  // used to verify the HMAC signature on incoming HitPay webhook callbacks
+  // (Task 4+). Both are per-environment: sandbox keys for dev/test, real
+  // production keys for go-live — see hitpayConstants.ts for sandbox setup.
+  HITPAY_API_KEY: z.string().min(1),
+  HITPAY_WEBHOOK_SALT: z.string().min(1),
 });
 
 const parsed = envSchema.safeParse(process.env);
