@@ -1,12 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { validate } from "../../middleware/validate.js";
 import { HttpError } from "../../utils/httpError.js";
 import { prisma } from "../../lib/prisma.js";
+import { env } from "../../config/env.js";
 import { createPresignedUploadUrl, createPublicObjectUrl, withS3EnvironmentRoot } from "../../lib/s3.js";
 import {
   createPaymentMethodBodySchema,
+  createPaymentRequestBodySchema,
   markPaidParamsSchema,
   paymentMethodIdParamSchema,
   setSiteAccessBodySchema,
@@ -17,10 +20,13 @@ import {
 } from "./schemas.js";
 import { signSuperadminToken, verifySuperadminCredentials } from "./superadminAuth.js";
 import { superadminGuard } from "./superadminGuard.js";
-import { getCurrentSubscriptionAmountCents, getOutstandingBalanceCents } from "./invoiceGeneration.js";
+import { getCurrentSubscriptionAmountCents, getOutstandingBalanceCents, getUnpaidInvoicesSnapshot } from "./invoiceGeneration.js";
 import { isMaintenanceModeOn, setMaintenanceMode } from "./killSwitch.js";
 import { getCachedDoStats } from "./doStats.js";
 import { renderInvoicePdf, renderStatementPdf } from "./pdf.js";
+import { calculateHitPayFeeCents, createHitPayPaymentRequest } from "./hitpayClient.js";
+import { verifyHitPaySignature } from "./hitpayWebhookAuth.js";
+import { processHitPayWebhookPayload } from "./hitpayWebhookHandler.js";
 
 export const billingRouter = Router();
 
@@ -171,6 +177,113 @@ billingRouter.get(
       console.error("Failed to fetch DigitalOcean stats", error instanceof Error ? error.message : error);
       throw new HttpError(503, "Infrastructure stats are temporarily unavailable");
     }
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// HitPay payment-request creation + webhook confirmation (Task 5)
+// ---------------------------------------------------------------------------
+
+// Separate, lower budget than doStatsLimiter: each call makes a real HitPay
+// API call (creates a live payment request), unlike the cached /do-stats
+// endpoint, so it must not share that limiter's budget.
+const hitpayPayCreateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many requests. Try again later." },
+});
+
+function billingAppBaseUrl(): string {
+  return (env.PUBLIC_SITE_URL ?? env.VITE_PUBLIC_SITE_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+}
+
+billingRouter.post(
+  "/pay/create",
+  hitpayPayCreateLimiter,
+  validate({ body: createPaymentRequestBodySchema }),
+  asyncHandler(async (req, res) => {
+    const { method } = req.body;
+
+    const { invoiceIds, totalCents } = await getUnpaidInvoicesSnapshot();
+    if (invoiceIds.length === 0) {
+      throw new HttpError(400, "No unpaid invoices — nothing to pay");
+    }
+
+    const feeCents = calculateHitPayFeeCents(method, totalCents);
+
+    // Generate the reference number up front (Node's built-in
+    // crypto.randomUUID() — no new ID-generation library introduced; this
+    // is deliberately distinct from Prisma's own cuid()-generated `id` on
+    // the row, since the id-vs-placeholder approach would otherwise force a
+    // create-then-update sequence and risk two concurrent requests racing
+    // on a shared placeholder value against the `@unique` constraint).
+    // Create the snapshot row BEFORE calling HitPay, so if the HitPay call
+    // fails below, there's never a dangling "pending, no real HitPay
+    // request" assumption with no way to detect it.
+    const referenceNumber = randomUUID();
+    const snapshot = await prisma.paymentRequestSnapshot.create({
+      data: {
+        hitpayReferenceNumber: referenceNumber,
+        invoiceIds,
+        totalAmountCents: totalCents,
+        feeCents,
+        method,
+        status: "Pending",
+      },
+    });
+
+    try {
+      const { checkoutUrl } = await createHitPayPaymentRequest({
+        method,
+        amountCents: totalCents + feeCents,
+        referenceNumber,
+        redirectUrl: `${billingAppBaseUrl()}/pay?payment_request_id=${encodeURIComponent(referenceNumber)}`,
+      });
+
+      return res.json({ checkoutUrl });
+    } catch (error) {
+      // The snapshot must never be left dangling in "Pending" with no
+      // corresponding real HitPay payment request — mark it Failed so it's
+      // visibly dead rather than silently waiting for a webhook that will
+      // never arrive.
+      await prisma.paymentRequestSnapshot.update({
+        where: { id: snapshot.id },
+        data: { status: "Failed" },
+      });
+      console.error("Failed to create HitPay payment request", error instanceof Error ? error.message : error);
+      throw new HttpError(502, "Failed to create payment request. Please try again.");
+    }
+  }),
+);
+
+billingRouter.post(
+  "/webhooks/hitpay",
+  asyncHandler(async (req, res) => {
+    const signatureHeader = req.header("Hitpay-Signature");
+    const rawBody = req.rawBody;
+
+    if (!rawBody || !verifyHitPaySignature(rawBody, signatureHeader, env.HITPAY_WEBHOOK_SALT)) {
+      console.warn("HitPay webhook: signature verification failed");
+      return res.status(401).end();
+    }
+
+    const body = req.body as { status?: unknown };
+
+    // HitPay sends webhooks for other payment-request states too (per Task
+    // 1's research) — this handler only acts on "completed".
+    if (body?.status !== "completed") {
+      return res.status(200).end();
+    }
+
+    await processHitPayWebhookPayload(body);
+
+    // Always 200 on a signature-verified, completed-status payload — even
+    // on amount_mismatch/unknown_reference — so HitPay doesn't retry a
+    // payload that will never resolve differently. Those cases are flagged
+    // via logging/audit log, not via an HTTP error status.
+    return res.status(200).end();
   }),
 );
 

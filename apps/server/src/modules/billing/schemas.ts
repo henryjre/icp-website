@@ -37,3 +37,12 @@ export const uploadUrlBodySchema = z.object({
 export const setSiteAccessBodySchema = z.object({
   on: z.boolean(),
 });
+
+// HitPay payment-request creation (Task 5). The webhook route's body is
+// intentionally NOT validated via this `validate` middleware pattern — it
+// needs raw-body HMAC signature verification before any JSON-shape
+// validation makes sense, so its payload shape is checked inline in the
+// route handler after signature verification passes.
+export const createPaymentRequestBodySchema = z.object({
+  method: z.enum(["card", "gcash", "qrph", "instapay"]),
+});

@@ -78,3 +78,22 @@ export async function getOutstandingBalanceCents(): Promise<number> {
 
   return result._sum.amountCents ?? 0;
 }
+
+/**
+ * Snapshots the invoices that are unpaid *right now*, for use when creating
+ * a HitPay payment request. This snapshot (invoice IDs + total) is stored on
+ * the `PaymentRequestSnapshot` row and is what the webhook handler later
+ * marks paid — NOT a fresh "find all unpaid invoices" query run again at
+ * webhook time. That distinction matters: the monthly invoice-generation
+ * cron (`cron.ts`) can create a brand-new unpaid invoice in the window
+ * between payment-request creation and webhook delivery, and a webhook
+ * handler that re-queries "whatever's unpaid now" would incorrectly mark
+ * that new, never-paid-for invoice as paid too. See hitpayWebhookHandler.ts.
+ */
+export async function getUnpaidInvoicesSnapshot(): Promise<{ invoiceIds: string[]; totalCents: number }> {
+  const unpaid = await prisma.invoice.findMany({ where: { status: "Unpaid" }, select: { id: true, amountCents: true } });
+  return {
+    invoiceIds: unpaid.map((i) => i.id),
+    totalCents: unpaid.reduce((sum, i) => sum + i.amountCents, 0),
+  };
+}
