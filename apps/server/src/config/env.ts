@@ -36,6 +36,9 @@ const envSchema = z.object({
   CONTACT_EMAIL: z.string().min(1).optional(),
   PUBLIC_SITE_URL: z.string().url().optional(),
   VITE_PUBLIC_SITE_URL: z.string().url().optional(),
+  SUPERADMIN_EMAIL: z.string().email(),
+  SUPERADMIN_PASSWORD_HASH: z.string().min(1),
+  SUPERADMIN_JWT_SECRET: z.string().min(1),
 });
 
 const parsed = envSchema.safeParse(process.env);

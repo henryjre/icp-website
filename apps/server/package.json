@@ -11,7 +11,8 @@
     "prisma:migrate": "tsx src/scripts/prisma.ts migrate dev",
     "prisma:setup": "tsx src/scripts/prisma.ts generate && tsx src/scripts/prisma.ts migrate dev",
     "prisma:setup:prod": "tsx src/scripts/prisma.ts generate && tsx src/scripts/prisma.ts migrate deploy",
-    "seed:admin": "tsx src/scripts/seedAdmin.ts"
+    "seed:admin": "tsx src/scripts/seedAdmin.ts",
+    "test": "node --import tsx --test src/**/*.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.887.0",

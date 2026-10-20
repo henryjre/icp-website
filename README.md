@@ -136,6 +136,23 @@ If `DATABASE_URL` is set, it takes precedence over `MASTER_DB_*`.
 - `ADMIN_EMAIL`
 - `ADMIN_PASSWORD`
 
+### Superadmin (billing dashboard)
+
+- `SUPERADMIN_EMAIL`
+- `SUPERADMIN_PASSWORD_HASH`
+- `SUPERADMIN_JWT_SECRET`
+
+The superadmin credential is intentionally separate from `admin`-role `User` accounts: it is not a database row, it does not use `JWT_ACCESS_SECRET`, and `admin`-role users get no billing dashboard access through it.
+
+`SUPERADMIN_PASSWORD_HASH` is generated once using the existing `hashPassword` helper (no seed script needed — there's no DB row to upsert):
+
+```bash
+cd apps/server
+node --import tsx -e "import('./src/lib/password.ts').then(async ({ hashPassword }) => console.log(await hashPassword('your-superadmin-password')))"
+```
+
+Paste the printed bcrypt hash into `SUPERADMIN_PASSWORD_HASH`.
+
 ## Prisma Notes
 
 Run migrations:
