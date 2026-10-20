@@ -66,6 +66,17 @@ enum DocumentType {
   OTHER
 }
 
+enum InvoiceStatus {
+  Unpaid
+  Paid
+}
+
+enum PaymentMethodType {
+  Bank
+  QRPh
+  Ewallet
+}
+
 model User {
   id                  String               @id @default(cuid())
   fullName            String
@@ -277,4 +288,41 @@ model Activity {
   @@index([projectId])
   @@index([elementId])
   @@index([actorId])
+}
+
+model Invoice {
+  id          String        @id @default(cuid())
+  year        Int
+  month       Int
+  amountCents Int
+  status      InvoiceStatus @default(Unpaid)
+  paidAt      DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@unique([year, month])
+}
+
+model PaymentMethod {
+  id        String            @id @default(cuid())
+  type      PaymentMethodType
+  label     String
+  details   String
+  imageUrl  String?
+  sortOrder Int               @default(0)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+}
+
+model SubscriptionConfig {
+  id            String   @id @default(cuid())
+  amountCents   Int
+  effectiveFrom DateTime
+  createdAt     DateTime @default(now())
+}
+
+model BillingAuditLogEntry {
+  id         String   @id @default(cuid())
+  action     String
+  details    String
+  occurredAt DateTime @default(now())
 }
