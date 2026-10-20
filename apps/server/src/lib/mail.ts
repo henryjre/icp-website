@@ -190,6 +190,95 @@ export async function sendMail(input: {
   });
 }
 
+const INVOICE_MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/**
+ * Notifies the business owner (CONTACT_EMAIL) that a new monthly invoice was created.
+ * Reuses the generic sendMail transport, so no extra SMTP config is needed.
+ */
+export async function sendInvoiceGeneratedMail(invoice: { year: number; month: number; amountCents: number }) {
+  if (!env.CONTACT_EMAIL) {
+    throw new HttpError(500, "CONTACT_EMAIL is not set. Invoice notification cannot be sent");
+  }
+
+  const monthName = INVOICE_MONTH_NAMES[invoice.month - 1] ?? String(invoice.month);
+  const period = `${monthName} ${invoice.year}`;
+  const amount = `PHP ${(invoice.amountCents / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+  const text = [
+    `A new invoice was generated for ${period}.`,
+    "",
+    `Billing period: ${period}`,
+    `Amount: ${amount}`,
+    `Status: Unpaid`,
+    "",
+    "Review it in the billing admin dashboard.",
+  ].join("\n");
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f0f2f5;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f0f2f5;padding:40px 16px;">
+    <tr><td align="center">
+      <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08);">
+        <tr>
+          <td style="background:#041D9D;padding:30px 36px;">
+            <p style="margin:0;color:#ffffff;font-size:22px;font-weight:800;">ICP-FNET Engineering</p>
+            <p style="margin:5px 0 0;color:#8ed8f8;font-size:12px;letter-spacing:2px;text-transform:uppercase;">Billing</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:34px 36px;">
+            <h1 style="margin:0;color:#111827;font-size:22px;line-height:1.3;">New invoice generated</h1>
+            <p style="margin:14px 0 24px;color:#4b5563;font-size:14px;line-height:1.7;">A new monthly invoice was created for ${period}.</p>
+            <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #f3f4f6;border-radius:8px;overflow:hidden;">
+              <tr>
+                <td style="padding:10px 16px;width:140px;color:#6b7280;font-size:13px;font-weight:600;border-bottom:1px solid #f3f4f6;">Billing period</td>
+                <td style="padding:10px 16px;color:#111827;font-size:13px;border-bottom:1px solid #f3f4f6;">${period}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 16px;width:140px;color:#6b7280;font-size:13px;font-weight:600;border-bottom:1px solid #f3f4f6;">Amount</td>
+                <td style="padding:10px 16px;color:#111827;font-size:13px;border-bottom:1px solid #f3f4f6;">${amount}</td>
+              </tr>
+              <tr>
+                <td style="padding:10px 16px;width:140px;color:#6b7280;font-size:13px;font-weight:600;">Status</td>
+                <td style="padding:10px 16px;color:#111827;font-size:13px;">Unpaid</td>
+              </tr>
+            </table>
+            <p style="margin:24px 0 0;color:#9ca3af;font-size:12px;line-height:1.6;">Review it in the billing admin dashboard.</p>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+
+  await sendMail({
+    to: env.CONTACT_EMAIL,
+    subject: `[Billing] New invoice generated — ${period}`,
+    text,
+    html,
+  });
+}
+
 export async function sendPasswordResetMail(input: { to: string; resetUrl: string }) {
   const text = [
     "Reset your ICP-FNET Engineering password",

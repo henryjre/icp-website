@@ -1,6 +1,7 @@
 import type { Invoice } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
+import { sendInvoiceGeneratedMail } from "../../lib/mail.js";
 
 const BACKFILL_START_YEAR = 2026;
 const BACKFILL_START_MONTH = 3; // March 2026
@@ -20,8 +21,9 @@ export async function getCurrentSubscriptionAmountCents(): Promise<number> {
 export async function generateInvoiceForMonth(year: number, month: number): Promise<Invoice> {
   const amountCents = await getCurrentSubscriptionAmountCents();
 
+  let invoice: Invoice;
   try {
-    return await prisma.invoice.create({
+    invoice = await prisma.invoice.create({
       data: { year, month, amountCents, status: "Unpaid" },
     });
   } catch (error) {
@@ -35,6 +37,17 @@ export async function generateInvoiceForMonth(year: number, month: number): Prom
     }
     throw error;
   }
+
+  // Only reached when this call created the row (not on P2002 recovery), so
+  // idempotent re-runs never re-send the notification. Best-effort: a mail
+  // failure must not fail invoice generation.
+  try {
+    await sendInvoiceGeneratedMail({ year, month, amountCents });
+  } catch (error) {
+    console.error("Failed to send invoice generated notification", error);
+  }
+
+  return invoice;
 }
 
 export async function backfillInvoicesSinceMarch2026(): Promise<Invoice[]> {
