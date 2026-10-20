@@ -7,6 +7,8 @@ import Overview from "./app/pages/Overview";
 import PaymentMethods from "./app/pages/PaymentMethods";
 import Subscription from "./app/pages/Subscription";
 import Invoices from "./app/pages/Invoices";
+import AuditLog from "./app/pages/AuditLog";
+import SiteAccess from "./app/pages/SiteAccess";
 import "./styles/index.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
@@ -44,6 +46,22 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
             element={
               <RequireAuth>
                 <Invoices />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/audit-log"
+            element={
+              <RequireAuth>
+                <AuditLog />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/site-access"
+            element={
+              <RequireAuth>
+                <SiteAccess />
               </RequireAuth>
             }
           />

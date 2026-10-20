@@ -113,6 +113,22 @@ export interface UploadUrlResponse {
   publicUrl: string;
 }
 
+export interface BillingAuditLogEntry {
+  id: string;
+  action: string;
+  details: string;
+  occurredAt: string;
+}
+
+export interface AuditLogListResponse {
+  items: BillingAuditLogEntry[];
+  total: number;
+}
+
+export interface SiteAccessStatus {
+  on: boolean;
+}
+
 export function login(email: string, password: string): Promise<LoginResponse> {
   return request<LoginResponse>("/billing/admin/login", {
     method: "POST",
@@ -226,4 +242,27 @@ export async function downloadInvoicePdf(token: string, id: string): Promise<Blo
   }
 
   return response.blob();
+}
+
+// ---------------------------------------------------------------------------
+// Audit log (Task 14)
+// ---------------------------------------------------------------------------
+
+export function fetchAuditLog(token: string): Promise<AuditLogListResponse> {
+  return requestWithAuth<AuditLogListResponse>("/billing/admin/audit-log", token, { method: "GET" });
+}
+
+// ---------------------------------------------------------------------------
+// Site access / production kill switch (Task 14)
+// ---------------------------------------------------------------------------
+
+export function fetchSiteAccessStatus(token: string): Promise<SiteAccessStatus> {
+  return requestWithAuth<SiteAccessStatus>("/billing/admin/site-access", token, { method: "GET" });
+}
+
+export function setSiteAccess(token: string, on: boolean): Promise<SiteAccessStatus> {
+  return requestWithAuth<SiteAccessStatus>("/billing/admin/site-access", token, {
+    method: "POST",
+    body: JSON.stringify({ on }),
+  });
 }

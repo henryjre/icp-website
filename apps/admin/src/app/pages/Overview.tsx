@@ -125,6 +125,12 @@ export default function Overview() {
               <Link to="/invoices" className="hover:text-slate-900">
                 Invoices
               </Link>
+              <Link to="/audit-log" className="hover:text-slate-900">
+                Audit Log
+              </Link>
+              <Link to="/site-access" className="hover:text-slate-900">
+                Site Access
+              </Link>
             </nav>
           </div>
           <button
