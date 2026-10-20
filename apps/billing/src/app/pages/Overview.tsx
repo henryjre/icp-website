@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import {
   ApiClientError,
   fetchBillingOverview,
@@ -18,7 +19,7 @@ const dateFormatter = new Intl.DateTimeFormat("en-PH", {
   day: "numeric",
 });
 
-function formatCents(cents: number): string {
+export function formatCents(cents: number): string {
   return currencyFormatter.format(cents / 100);
 }
 
@@ -111,6 +112,17 @@ export default function Overview() {
         <div className="mx-auto max-w-4xl px-6 py-6">
           <h1 className="text-xl font-semibold text-slate-900">ICP-FNET Engineering Billing</h1>
           <p className="text-sm text-slate-500">Account overview</p>
+          <nav className="mt-3 flex gap-4 text-sm font-medium text-slate-500">
+            <Link to="/" className="text-slate-900">
+              Overview
+            </Link>
+            <Link to="/invoices" className="hover:text-slate-900">
+              Invoices
+            </Link>
+            <Link to="/payment-methods" className="hover:text-slate-900">
+              Payment Methods
+            </Link>
+          </nav>
         </div>
       </header>
 

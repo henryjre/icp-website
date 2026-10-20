@@ -61,10 +61,31 @@ export interface DoStats {
   spacesUsedBytes: number;
 }
 
+export type InvoiceStatus = "Unpaid" | "Paid";
+
+export interface Invoice {
+  id: string;
+  year: number;
+  month: number;
+  amountCents: number;
+  status: InvoiceStatus;
+  paidAt: string | null;
+}
+
+interface InvoiceListResponse {
+  items: Invoice[];
+  total: number;
+}
+
 export function fetchBillingOverview(): Promise<BillingOverview> {
   return request<BillingOverview>("/billing/overview", { method: "GET" });
 }
 
 export function fetchDoStats(): Promise<DoStats> {
   return request<DoStats>("/billing/do-stats", { method: "GET" });
+}
+
+export async function fetchInvoices(): Promise<Invoice[]> {
+  const { items } = await request<InvoiceListResponse>("/billing/invoices", { method: "GET" });
+  return items;
 }
