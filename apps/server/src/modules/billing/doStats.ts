@@ -128,6 +128,57 @@ async function fetchDropletMetric(metricName: string, dropletId: string): Promis
   return latestMetricValue(response);
 }
 
+/**
+ * DigitalOcean's `cpu` metric returns one series PER MODE (idle, iowait,
+ * irq, nice, softirq, steal, system, user), each a cumulative counter of
+ * CPU-seconds since boot — not a ready-made percentage. Usage is the rate
+ * of non-idle time over an interval: sum every mode's value at two points,
+ * then (total_delta - idle_delta) / total_delta.
+ */
+async function fetchCpuUsagePercent(dropletId: string): Promise<number | null> {
+  const end = Math.floor(Date.now() / 1000);
+  const start = end - 300;
+  const query = new URLSearchParams({
+    host_id: dropletId,
+    start: String(start),
+    end: String(end),
+  });
+
+  const response = (await doApiGet(`/monitoring/metrics/droplet/cpu?${query.toString()}`)) as any;
+  const result = response?.data?.result;
+  if (!Array.isArray(result) || result.length === 0) return null;
+
+  let firstTotal = 0;
+  let lastTotal = 0;
+  let firstIdle = 0;
+  let lastIdle = 0;
+
+  for (const series of result) {
+    const values = series?.values;
+    if (!Array.isArray(values) || values.length < 2) continue;
+
+    const firstRaw = values[0]?.[1];
+    const lastRaw = values[values.length - 1]?.[1];
+    const first = typeof firstRaw === "string" ? Number.parseFloat(firstRaw) : Number(firstRaw);
+    const last = typeof lastRaw === "string" ? Number.parseFloat(lastRaw) : Number(lastRaw);
+    if (!Number.isFinite(first) || !Number.isFinite(last)) continue;
+
+    firstTotal += first;
+    lastTotal += last;
+    if (series?.metric?.mode === "idle") {
+      firstIdle = first;
+      lastIdle = last;
+    }
+  }
+
+  const totalDelta = lastTotal - firstTotal;
+  const idleDelta = lastIdle - firstIdle;
+  if (totalDelta <= 0) return null;
+
+  const usagePercent = ((totalDelta - idleDelta) / totalDelta) * 100;
+  return Math.min(100, Math.max(0, usagePercent));
+}
+
 async function fetchSpacesUsedBytes(): Promise<number> {
   let totalBytes = 0;
   let continuationToken: string | undefined;
@@ -156,7 +207,7 @@ export async function fetchDoStatsFromDigitalOcean(): Promise<DoStats> {
   const [droplet, cpuPercent, memoryTotalBytes, memoryAvailableBytes, diskTotalBytes, diskFreeBytes, spacesUsedBytes] =
     await Promise.all([
       doApiGet(`/droplets/${dropletId}`),
-      fetchDropletMetric("cpu", dropletId),
+      fetchCpuUsagePercent(dropletId),
       fetchDropletMetric("memory_total", dropletId),
       fetchDropletMetric("memory_available", dropletId),
       fetchDropletMetric("filesystem_size", dropletId),

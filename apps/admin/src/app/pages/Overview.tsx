@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { useAuth } from "../lib/authContext";
 import {
   ApiClientError,
   fetchBillingOverview,
   fetchDoStats,
+  fetchInvoices,
   type BillingOverview,
   type DoStats,
+  type Invoice,
 } from "../lib/api";
+import { Sidebar } from "../components/Sidebar";
 
 const currencyFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -15,58 +17,40 @@ const currencyFormatter = new Intl.NumberFormat("en-PH", {
 });
 
 const dateFormatter = new Intl.DateTimeFormat("en-PH", {
-  year: "numeric",
-  month: "long",
+  month: "short",
   day: "numeric",
 });
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
 
 export function formatCents(cents: number): string {
   return currencyFormatter.format(cents / 100);
 }
 
-function formatDate(value: string): string {
+export function formatPeriod(year: number, month: number): string {
+  const name = MONTH_NAMES[month - 1] ?? String(month);
+  return `${name} ${year}`;
+}
+
+function formatShortDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return dateFormatter.format(date);
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "0 GB";
-  const gb = bytes / 1024 ** 3;
-  return `${gb.toFixed(1)} GB`;
-}
-
-function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <p className="text-sm font-medium text-slate-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-slate-900">{value}</p>
-      {hint ? <p className="mt-1 text-xs text-slate-400">{hint}</p> : null}
-    </div>
-  );
-}
-
-function UsageBar({ label, usedBytes, totalBytes }: { label: string; usedBytes: number; totalBytes: number }) {
-  const percent = totalBytes > 0 ? Math.min(100, (usedBytes / totalBytes) * 100) : 0;
-  return (
-    <div>
-      <div className="flex items-baseline justify-between">
-        <p className="text-sm font-medium text-slate-600">{label}</p>
-        <p className="text-sm text-slate-400">
-          {formatBytes(usedBytes)} / {formatBytes(totalBytes)}
-        </p>
-      </div>
-      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-        <div className="h-full rounded-full bg-slate-700" style={{ width: `${percent}%` }} />
-      </div>
-    </div>
-  );
+function statusAccent(status: Invoice["status"]) {
+  return status === "Paid"
+    ? { bar: "#6cc24a", text: "#59aa38", bg: "#e8f6e0", label: "Paid" }
+    : { bar: "#d4183d", text: "#d4183d", bg: "#fbe6ea", label: "Unpaid" };
 }
 
 export default function Overview() {
-  const { logout } = useAuth();
   const [overview, setOverview] = useState<BillingOverview | null>(null);
   const [doStats, setDoStats] = useState<DoStats | null>(null);
+  const [recentInvoices, setRecentInvoices] = useState<Invoice[] | null>(null);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [doStatsError, setDoStatsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -75,9 +59,10 @@ export default function Overview() {
     let cancelled = false;
 
     async function load() {
-      const [overviewResult, doStatsResult] = await Promise.allSettled([
+      const [overviewResult, doStatsResult, invoicesResult] = await Promise.allSettled([
         fetchBillingOverview(),
         fetchDoStats(),
+        fetchInvoices(),
       ]);
 
       if (cancelled) return;
@@ -96,6 +81,13 @@ export default function Overview() {
         setDoStatsError(error instanceof ApiClientError ? error.message : "Infrastructure stats are unavailable.");
       }
 
+      if (invoicesResult.status === "fulfilled") {
+        const sorted = [...invoicesResult.value.items].sort(
+          (a, b) => b.year - a.year || b.month - a.month,
+        );
+        setRecentInvoices(sorted.slice(0, 2));
+      }
+
       setLoading(false);
     }
 
@@ -106,91 +98,130 @@ export default function Overview() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-4xl items-start justify-between px-6 py-6">
+    <div className="flex min-h-screen w-full bg-brand-bg">
+      <Sidebar />
+
+      <main className="min-w-0 flex-[999_1_820px] px-9 py-8">
+        <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-semibold text-slate-900">ICP-FNET Engineering Admin</h1>
-            <p className="text-sm text-slate-500">Account overview</p>
-            <nav className="mt-3 flex gap-4 text-sm font-medium text-slate-500">
-              <Link to="/" className="text-slate-900">
-                Overview
-              </Link>
-              <Link to="/payment-methods" className="hover:text-slate-900">
-                Payment Methods
-              </Link>
-              <Link to="/subscription" className="hover:text-slate-900">
-                Subscription
-              </Link>
-              <Link to="/invoices" className="hover:text-slate-900">
-                Invoices
-              </Link>
-              <Link to="/audit-log" className="hover:text-slate-900">
-                Audit Log
-              </Link>
-              <Link to="/site-access" className="hover:text-slate-900">
-                Site Access
-              </Link>
-            </nav>
+            <h1 className="text-xl font-bold text-brand-primary">Overview</h1>
+            <p className="mt-0.5 text-xs text-brand-text-muted">
+              {overview?.nextBillingDate
+                ? `Next billing: ${new Intl.DateTimeFormat("en-PH", { month: "long", day: "numeric", year: "numeric" }).format(new Date(overview.nextBillingDate))}`
+                : ""}
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
-          >
-            Sign out
-          </button>
         </div>
-      </header>
 
-      <main className="mx-auto max-w-4xl px-6 py-10">
         {loading ? (
-          <p className="text-slate-500">Loading…</p>
+          <p className="mt-6 text-sm text-slate-400">Loading…</p>
         ) : (
-          <div className="space-y-10">
-            <section>
-              <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                Account summary
-              </h2>
-              {overviewError ? (
-                <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                  {overviewError}
-                </p>
-              ) : overview ? (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <StatCard label="Outstanding balance" value={formatCents(overview.outstandingBalanceCents)} />
-                  <StatCard label="Next billing date" value={formatDate(overview.nextBillingDate)} />
-                  <StatCard
-                    label="Last payment received"
-                    value={overview.lastPaymentReceivedAt ? formatDate(overview.lastPaymentReceivedAt) : "—"}
-                  />
+          <div className="mt-6 flex flex-col gap-6">
+            {overviewError ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{overviewError}</p>
+            ) : overview ? (
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-xl border border-brand-border border-l-[3px] bg-white p-[18px]" style={{ borderLeftColor: "#d4183d" }}>
+                  <p className="text-[11px] font-semibold text-brand-text-muted">Outstanding balance</p>
+                  <p className="tabular-nums-money mt-1.5 text-2xl font-bold text-brand-primary">
+                    {formatCents(overview.outstandingBalanceCents)}
+                  </p>
+                  <p className="mt-1 text-[11px] text-brand-text-muted">
+                    {recentInvoices?.some((i) => i.status === "Unpaid") ? "Unpaid invoices on file" : "All settled"}
+                  </p>
                 </div>
-              ) : null}
-            </section>
 
-            <section>
-              <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                Infrastructure status
-              </h2>
-              {doStatsError ? (
-                <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
-                  {doStatsError}
-                </p>
-              ) : doStats ? (
-                <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div>
-                    <p className="text-sm font-medium text-slate-600">CPU usage</p>
-                    <p className="mt-1 text-2xl font-semibold text-slate-900">{doStats.cpuPercent.toFixed(1)}%</p>
-                  </div>
-                  <UsageBar label="Memory" usedBytes={doStats.ramUsedBytes} totalBytes={doStats.ramTotalBytes} />
-                  <UsageBar label="Disk" usedBytes={doStats.diskUsedBytes} totalBytes={doStats.diskTotalBytes} />
-                  <div>
-                    <p className="text-sm font-medium text-slate-600">Spaces storage used</p>
-                    <p className="mt-1 text-sm text-slate-400">{formatBytes(doStats.spacesUsedBytes)}</p>
-                  </div>
+                <div className="rounded-xl border border-brand-border border-l-[3px] bg-white p-[18px]" style={{ borderLeftColor: "#29aae2" }}>
+                  <p className="text-[11px] font-semibold text-brand-text-muted">Next billing</p>
+                  <p className="tabular-nums-money mt-1.5 text-2xl font-bold text-brand-primary">
+                    {overview.nextBillingDate ? formatShortDate(overview.nextBillingDate) : "—"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-brand-text-muted">Auto-generated monthly</p>
                 </div>
-              ) : null}
-            </section>
+
+                <div className="rounded-xl border border-brand-border border-l-[3px] bg-white p-[18px]" style={{ borderLeftColor: "#6cc24a" }}>
+                  <p className="text-[11px] font-semibold text-brand-text-muted">Last payment</p>
+                  <p className="tabular-nums-money mt-1.5 text-2xl font-bold text-brand-primary">
+                    {overview.lastPaymentReceivedAt ? formatShortDate(overview.lastPaymentReceivedAt) : "—"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-brand-text-muted">Most recent received</p>
+                </div>
+
+                <div className="rounded-xl border border-brand-border border-l-[3px] bg-white p-[18px]" style={{ borderLeftColor: "#f5c518" }}>
+                  <p className="text-[11px] font-semibold text-brand-text-muted">Server load</p>
+                  <p className="tabular-nums-money mt-1.5 text-2xl font-bold text-brand-primary">
+                    {doStats ? `${doStats.cpuPercent.toFixed(0)}%` : "—"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-brand-text-muted">
+                    {doStats
+                      ? `${(doStats.ramUsedBytes / 1024 ** 3).toFixed(1)} / ${(doStats.ramTotalBytes / 1024 ** 3).toFixed(1)} GB memory`
+                      : doStatsError ?? "Unavailable"}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Recent invoices preview */}
+            {recentInvoices && recentInvoices.length > 0 ? (
+              <div className="overflow-hidden rounded-2xl border border-brand-border bg-white">
+                <div className="flex items-center justify-between border-b border-brand-bg px-5 py-3.5">
+                  <span className="text-[13px] font-bold text-brand-primary">Invoices</span>
+                  <Link to="/invoices" className="text-xs font-semibold text-brand-secondary">
+                    View all
+                  </Link>
+                </div>
+                {recentInvoices.map((invoice, idx) => {
+                  const accent = statusAccent(invoice.status);
+                  return (
+                    <div
+                      key={invoice.id}
+                      className={`flex items-center gap-3 px-5 py-3 ${
+                        idx < recentInvoices.length - 1 ? "border-b border-brand-bg" : ""
+                      }`}
+                      style={{ borderLeft: `3px solid ${accent.bar}` }}
+                    >
+                      <span className="flex-1 text-[13px] font-semibold text-brand-primary">
+                        {formatPeriod(invoice.year, invoice.month)}
+                      </span>
+                      <span className="tabular-nums-money w-24 text-right text-[13px] text-brand-text-muted">
+                        {formatCents(invoice.amountCents)}
+                      </span>
+                      <span
+                        className="w-[68px] rounded-full py-0.5 text-center text-[11px] font-bold"
+                        style={{ color: accent.text, backgroundColor: accent.bg }}
+                      >
+                        {accent.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {/* Site access panel */}
+            <Link
+              to="/site-access"
+              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-6 py-5 transition-colors hover:border-rose-300"
+              style={{ borderColor: "rgba(212,24,61,0.22)", backgroundColor: "#fef6f3" }}
+            >
+              <div className="flex items-center gap-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px]" style={{ backgroundColor: "#fbe6ea" }}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#d4183d" strokeWidth={2}>
+                    <path d="M12 9v4M12 17h.01M10.3 3.9L2.5 17a1 1 0 00.9 1.5h17.2a1 1 0 00.9-1.5L13.7 3.9a1 1 0 00-1.7 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-[13px] font-bold text-brand-primary">icpfnetengineering.com is live</p>
+                  <p className="mt-0.5 text-xs text-brand-text-muted">Manage production site access</p>
+                </div>
+              </div>
+              <span
+                className="rounded-[9px] border bg-white px-4 py-2.5 text-[13px] font-bold"
+                style={{ borderColor: "rgba(212,24,61,0.35)", color: "#d4183d" }}
+              >
+                Manage →
+              </span>
+            </Link>
           </div>
         )}
       </main>

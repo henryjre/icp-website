@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router";
 import { useAuth } from "../lib/authContext";
+import { Sidebar } from "../components/Sidebar";
 import {
   ApiClientError,
   createPaymentMethod,
@@ -34,7 +34,7 @@ const EMPTY_FORM: FormState = {
 };
 
 export default function PaymentMethods() {
-  const { token, logout } = useAuth();
+  const { token } = useAuth();
   const [methods, setMethods] = useState<PaymentMethod[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -149,59 +149,27 @@ export default function PaymentMethods() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-4xl items-start justify-between px-6 py-6">
-          <div>
-            <h1 className="text-xl font-semibold text-slate-900">ICP-FNET Engineering Admin</h1>
-            <p className="text-sm text-slate-500">Payment methods</p>
-            <nav className="mt-3 flex gap-4 text-sm font-medium text-slate-500">
-              <Link to="/" className="hover:text-slate-900">
-                Overview
-              </Link>
-              <Link to="/payment-methods" className="text-slate-900">
-                Payment Methods
-              </Link>
-              <Link to="/subscription" className="hover:text-slate-900">
-                Subscription
-              </Link>
-              <Link to="/invoices" className="hover:text-slate-900">
-                Invoices
-              </Link>
-              <Link to="/audit-log" className="hover:text-slate-900">
-                Audit Log
-              </Link>
-              <Link to="/site-access" className="hover:text-slate-900">
-                Site Access
-              </Link>
-            </nav>
-          </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
+    <div className="flex min-h-screen w-full bg-brand-bg">
+      <Sidebar />
 
-      <main className="mx-auto max-w-4xl px-6 py-10 space-y-10">
+      <main className="min-w-0 flex-[999_1_820px] px-9 py-8 space-y-7">
+        <h1 className="text-xl font-bold text-brand-primary">Payment methods</h1>
+
         <section>
-          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
+          <h2 className="mb-3 text-[13px] font-bold text-brand-primary">
             {form.id ? "Edit payment method" : "Add payment method"}
           </h2>
-          <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-brand-border bg-white p-6">
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-slate-700" htmlFor="type">
+                <label className="block text-xs font-semibold text-brand-text-muted" htmlFor="type">
                   Type
                 </label>
                 <select
                   id="type"
                   value={form.type}
                   onChange={(event) => setForm((prev) => ({ ...prev, type: event.target.value as PaymentMethodType }))}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                  className="mt-1 block w-full rounded-lg border border-brand-border bg-brand-bg px-3 py-2 text-sm text-brand-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
                 >
                   {PAYMENT_METHOD_TYPES.map((type) => (
                     <option key={type} value={type}>
@@ -212,7 +180,7 @@ export default function PaymentMethods() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700" htmlFor="sortOrder">
+                <label className="block text-xs font-semibold text-brand-text-muted" htmlFor="sortOrder">
                   Sort order
                 </label>
                 <input
@@ -220,13 +188,13 @@ export default function PaymentMethods() {
                   type="number"
                   value={form.sortOrder}
                   onChange={(event) => setForm((prev) => ({ ...prev, sortOrder: event.target.value }))}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                  className="mt-1 block w-full rounded-lg border border-brand-border bg-brand-bg px-3 py-2 text-sm text-brand-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700" htmlFor="label">
+              <label className="block text-xs font-semibold text-brand-text-muted" htmlFor="label">
                 Label
               </label>
               <input
@@ -234,12 +202,12 @@ export default function PaymentMethods() {
                 type="text"
                 value={form.label}
                 onChange={(event) => setForm((prev) => ({ ...prev, label: event.target.value }))}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                className="mt-1 block w-full rounded-lg border border-brand-border bg-brand-bg px-3 py-2 text-sm text-brand-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700" htmlFor="details">
+              <label className="block text-xs font-semibold text-brand-text-muted" htmlFor="details">
                 Details
               </label>
               <textarea
@@ -247,12 +215,12 @@ export default function PaymentMethods() {
                 value={form.details}
                 onChange={(event) => setForm((prev) => ({ ...prev, details: event.target.value }))}
                 rows={3}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                className="mt-1 block w-full rounded-lg border border-brand-border bg-brand-bg px-3 py-2 text-sm text-brand-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700" htmlFor="image">
+              <label className="block text-xs font-semibold text-brand-text-muted" htmlFor="image">
                 Image (e.g. QR code)
               </label>
               <input
@@ -262,13 +230,13 @@ export default function PaymentMethods() {
                 accept="image/*"
                 onChange={handleFileChange}
                 disabled={uploading}
-                className="mt-1 block w-full text-sm text-slate-600"
+                className="mt-1 block w-full text-sm text-brand-text-muted"
               />
-              {uploading ? <p className="mt-1 text-xs text-slate-400">Uploading…</p> : null}
+              {uploading ? <p className="mt-1 text-xs text-brand-text-muted">Uploading…</p> : null}
               {form.imageUrl ? (
                 <div className="mt-2 flex items-center gap-3">
-                  <img src={form.imageUrl} alt="Payment method" className="h-16 w-16 rounded-lg border border-slate-200 object-cover" />
-                  <p className="break-all text-xs text-slate-400">{form.imageUrl}</p>
+                  <img src={form.imageUrl} alt="Payment method" className="h-16 w-16 rounded-lg border border-brand-border object-cover" />
+                  <p className="break-all text-xs text-brand-text-muted">{form.imageUrl}</p>
                 </div>
               ) : null}
             </div>
@@ -281,7 +249,7 @@ export default function PaymentMethods() {
               <button
                 type="submit"
                 disabled={submitting || uploading}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                className="min-h-10 rounded-lg bg-brand-primary px-4 text-sm font-bold text-white transition-colors hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {submitting ? "Saving…" : form.id ? "Save changes" : "Add payment method"}
               </button>
@@ -289,7 +257,7 @@ export default function PaymentMethods() {
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                  className="min-h-10 rounded-lg border border-brand-border px-4 text-sm font-semibold text-brand-text-muted transition-colors hover:bg-brand-bg"
                 >
                   Cancel
                 </button>
@@ -299,49 +267,52 @@ export default function PaymentMethods() {
         </section>
 
         <section>
-          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">Current payment methods</h2>
+          <h2 className="mb-3 text-[13px] font-bold text-brand-primary">Current payment methods</h2>
           {loading ? (
-            <p className="text-slate-500">Loading…</p>
+            <p className="text-sm text-slate-400">Loading…</p>
           ) : listError ? (
             <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{listError}</p>
           ) : methods && methods.length > 0 ? (
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-              <ul className="divide-y divide-slate-100">
-                {methods.map((method) => (
-                  <li key={method.id} className="flex items-center justify-between gap-4 px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      {method.imageUrl ? (
-                        <img src={method.imageUrl} alt={method.label} className="h-10 w-10 rounded-lg border border-slate-200 object-cover" />
-                      ) : null}
-                      <div>
-                        <p className="text-sm font-medium text-slate-900">
-                          {method.label} <span className="text-xs font-normal text-slate-400">({method.type})</span>
-                        </p>
-                        <p className="mt-0.5 text-sm text-slate-500">{method.details}</p>
-                      </div>
+            <div className="overflow-hidden rounded-2xl border border-brand-border bg-white">
+              {methods.map((method, idx) => (
+                <div
+                  key={method.id}
+                  className={`flex items-center justify-between gap-4 px-5 py-4 ${
+                    idx < methods.length - 1 ? "border-b border-brand-bg" : ""
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    {method.imageUrl ? (
+                      <img src={method.imageUrl} alt={method.label} className="h-10 w-10 rounded-lg border border-brand-border object-cover" />
+                    ) : null}
+                    <div>
+                      <p className="text-sm font-semibold text-brand-primary">
+                        {method.label} <span className="text-xs font-normal text-brand-text-muted">({method.type})</span>
+                      </p>
+                      <p className="mt-0.5 text-sm text-brand-text-muted">{method.details}</p>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => startEdit(method)}
-                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(method.id)}
-                        className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(method)}
+                      className="min-h-8 rounded-lg border border-brand-border px-3 text-xs font-semibold text-brand-text-muted transition-colors hover:bg-brand-bg"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(method.id)}
+                      className="min-h-8 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
-            <p className="text-slate-500">No payment methods yet.</p>
+            <p className="text-sm text-slate-400">No payment methods yet.</p>
           )}
         </section>
       </main>

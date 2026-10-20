@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router";
 import { useAuth } from "../lib/authContext";
+import { Sidebar } from "../components/Sidebar";
 import { ApiClientError, fetchSiteAccessStatus, setSiteAccess } from "../lib/api";
 
 const BLOCK_CONFIRM_PHRASE = "block the live site";
 
 export default function SiteAccess() {
-  const { token, logout } = useAuth();
+  const { token } = useAuth();
   const [on, setOn] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -83,45 +83,13 @@ export default function SiteAccess() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-4xl items-start justify-between px-6 py-6">
-          <div>
-            <h1 className="text-xl font-semibold text-slate-900">ICP-FNET Engineering Admin</h1>
-            <p className="text-sm text-slate-500">Site access</p>
-            <nav className="mt-3 flex gap-4 text-sm font-medium text-slate-500">
-              <Link to="/" className="hover:text-slate-900">
-                Overview
-              </Link>
-              <Link to="/payment-methods" className="hover:text-slate-900">
-                Payment Methods
-              </Link>
-              <Link to="/subscription" className="hover:text-slate-900">
-                Subscription
-              </Link>
-              <Link to="/invoices" className="hover:text-slate-900">
-                Invoices
-              </Link>
-              <Link to="/audit-log" className="hover:text-slate-900">
-                Audit Log
-              </Link>
-              <Link to="/site-access" className="text-slate-900">
-                Site Access
-              </Link>
-            </nav>
-          </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
+    <div className="flex min-h-screen w-full bg-brand-bg">
+      <Sidebar />
 
-      <main className="mx-auto max-w-4xl px-6 py-10 space-y-6">
-        <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+      <main className="min-w-0 flex-[999_1_820px] px-9 py-8 space-y-6">
+        <h1 className="text-xl font-bold text-brand-primary">Site access</h1>
+
+        <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-[13px] leading-relaxed text-red-800">
           This controls whether <strong>icpfnetengineering.com</strong>, the live production site, is reachable by
           anyone. Blocking it takes the real site down for all visitors immediately.
         </p>
@@ -133,22 +101,22 @@ export default function SiteAccess() {
         ) : null}
 
         <section>
-          <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">Current status</h2>
+          <h2 className="mb-3 text-[13px] font-bold text-brand-primary">Current status</h2>
           {loading ? (
-            <p className="text-slate-500">Loading…</p>
+            <p className="text-sm text-slate-400">Loading…</p>
           ) : loadError ? (
             <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</p>
           ) : on !== null ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="rounded-2xl border border-brand-border bg-white p-6">
               <div className="flex items-center gap-3">
                 <span
-                  className={`inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold ${
+                  className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ${
                     on ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800"
                   }`}
                 >
                   {on ? "BLOCKED" : "ACTIVE"}
                 </span>
-                <p className="text-sm text-slate-600">
+                <p className="text-[13px] text-brand-text-muted">
                   {on
                     ? "The production kill switch is engaged. Visitors cannot reach the live site."
                     : "The production site is reachable by visitors as normal."}
@@ -160,7 +128,7 @@ export default function SiteAccess() {
                   <button
                     type="button"
                     onClick={() => openDialog("unblock")}
-                    className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-emerald-500"
+                    className="min-h-10 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-500"
                   >
                     Restore site access…
                   </button>
@@ -168,7 +136,8 @@ export default function SiteAccess() {
                   <button
                     type="button"
                     onClick={() => openDialog("block")}
-                    className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-red-500"
+                    className="min-h-10 rounded-lg border bg-white px-4 text-sm font-bold transition-colors hover:bg-red-50"
+                    style={{ borderColor: "rgba(212,24,61,0.35)", color: "#d4183d" }}
                   >
                     Block site access…
                   </button>
@@ -182,18 +151,18 @@ export default function SiteAccess() {
           <div
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-brand-primary/40 px-4"
           >
-            <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <div className="w-full max-w-md rounded-2xl bg-white p-7">
               {pendingAction === "block" ? (
                 <>
-                  <h3 className="text-lg font-semibold text-slate-900">Block production site access</h3>
-                  <p className="mt-2 text-sm text-slate-600">
+                  <h3 className="text-base font-bold text-brand-primary">Block production site access</h3>
+                  <p className="mt-2 text-[13px] leading-relaxed text-brand-text-muted">
                     This will immediately make <strong>icpfnetengineering.com</strong> unreachable to every visitor.
                     This is not reversible by accident — you will need to come back here to restore access.
                   </p>
                   <form onSubmit={handleConfirm} className="mt-4 space-y-3">
-                    <label className="block text-sm font-medium text-slate-700" htmlFor="confirmText">
+                    <label className="block text-xs font-semibold text-brand-text-muted" htmlFor="confirmText">
                       Type <span className="font-mono text-red-700">{BLOCK_CONFIRM_PHRASE}</span> to confirm
                     </label>
                     <input
@@ -203,21 +172,21 @@ export default function SiteAccess() {
                       value={confirmText}
                       onChange={(event) => setConfirmText(event.target.value)}
                       placeholder={BLOCK_CONFIRM_PHRASE}
-                      className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500"
+                      className="block w-full rounded-lg border border-brand-border px-3 py-2 text-sm text-brand-primary focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20"
                     />
                     {actionError ? <p className="text-sm text-red-700">{actionError}</p> : null}
                     <div className="flex justify-end gap-3 pt-2">
                       <button
                         type="button"
                         onClick={closeDialog}
-                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                        className="min-h-9 rounded-lg border border-brand-border px-4 text-sm font-semibold text-brand-text-muted transition-colors hover:bg-brand-bg"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
                         disabled={submitting || confirmText.trim() !== BLOCK_CONFIRM_PHRASE}
-                        className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="min-h-9 rounded-lg bg-red-600 px-4 text-sm font-bold text-white transition-colors hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {submitting ? "Blocking…" : "Yes, block the live site"}
                       </button>
@@ -226,8 +195,8 @@ export default function SiteAccess() {
                 </>
               ) : (
                 <>
-                  <h3 className="text-lg font-semibold text-slate-900">Restore production site access</h3>
-                  <p className="mt-2 text-sm text-slate-600">
+                  <h3 className="text-base font-bold text-brand-primary">Restore production site access</h3>
+                  <p className="mt-2 text-[13px] leading-relaxed text-brand-text-muted">
                     This will make <strong>icpfnetengineering.com</strong> reachable to visitors again.
                   </p>
                   <form onSubmit={handleConfirm} className="mt-4 space-y-3">
@@ -236,14 +205,14 @@ export default function SiteAccess() {
                       <button
                         type="button"
                         onClick={closeDialog}
-                        className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                        className="min-h-9 rounded-lg border border-brand-border px-4 text-sm font-semibold text-brand-text-muted transition-colors hover:bg-brand-bg"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
                         disabled={submitting}
-                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="min-h-9 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {submitting ? "Restoring…" : "Yes, restore access"}
                       </button>

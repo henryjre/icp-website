@@ -8,9 +8,11 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "concurrently \"pnpm run dev:web\" \"pnpm run dev:server\"",
+    "dev": "concurrently \"pnpm run dev:web\" \"pnpm run dev:server\" \"pnpm run dev:billing\" \"pnpm run dev:admin\"",
     "dev:web": "pnpm --filter @icp/web run dev",
     "dev:server": "pnpm --filter @icp/server run dev",
+    "dev:billing": "pnpm --filter @icp/billing run dev",
+    "dev:admin": "pnpm --filter @icp/admin run dev",
     "dev:docs": "pnpm --filter @icp/docs run dev",
     "build": "pnpm --filter @icp/web run build && pnpm --filter @icp/server run build",
     "build:web": "pnpm --filter @icp/web run build",

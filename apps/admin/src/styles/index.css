@@ -1,1 +1,43 @@
-@import 'tailwindcss';
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #1a237e;
+  --brand-primary-hover: #0d1b6b;
+  --brand-secondary: #29aae2;
+  --brand-accent: #6cc24a;
+  --brand-accent-strong: #59aa38;
+  --brand-gold: #f5c518;
+  --brand-gold-hover: #e0b010;
+  --brand-text-muted: #4e5f7a;
+  --brand-border: rgba(26, 35, 126, 0.12);
+  --brand-bg: #f5f7fc;
+}
+
+@theme inline {
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-primary-hover: var(--brand-primary-hover);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-accent: var(--brand-accent);
+  --color-brand-accent-strong: var(--brand-accent-strong);
+  --color-brand-gold: var(--brand-gold);
+  --color-brand-gold-hover: var(--brand-gold-hover);
+  --color-brand-text-muted: var(--brand-text-muted);
+  --color-brand-border: var(--brand-border);
+  --color-brand-bg: var(--brand-bg);
+}
+
+.tabular-nums-money {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
