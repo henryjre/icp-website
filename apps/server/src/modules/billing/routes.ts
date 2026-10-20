@@ -20,7 +20,7 @@ import { superadminGuard } from "./superadminGuard.js";
 import { getCurrentSubscriptionAmountCents, getOutstandingBalanceCents } from "./invoiceGeneration.js";
 import { isMaintenanceModeOn, setMaintenanceMode } from "./killSwitch.js";
 import { getCachedDoStats } from "./doStats.js";
-import { renderInvoicePdf } from "./pdf.js";
+import { renderInvoicePdf, renderStatementPdf } from "./pdf.js";
 
 export const billingRouter = Router();
 
@@ -93,6 +93,57 @@ billingRouter.get(
     });
 
     return res.json({ items: invoices, total: invoices.length });
+  }),
+);
+
+// Registered before /invoices/:id/pdf: both routes share the same
+// /invoices/<segment>/pdf shape, and Express matches in registration
+// order, so this literal path must come first or it would be shadowed by
+// the :id route (which would 404 looking up an invoice with id="statement").
+billingRouter.get(
+  "/invoices/statement/pdf",
+  asyncHandler(async (_req, res) => {
+    const unpaidInvoices = await prisma.invoice.findMany({
+      where: { status: "Unpaid" },
+      orderBy: [{ year: "asc" }, { month: "asc" }],
+    });
+
+    const pdfBytes = await renderStatementPdf(
+      unpaidInvoices.map((invoice) => ({
+        year: invoice.year,
+        month: invoice.month,
+        amountCents: invoice.amountCents,
+      })),
+    );
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", 'attachment; filename="statement-outstanding-balance.pdf"');
+    return res.send(Buffer.from(pdfBytes));
+  }),
+);
+
+billingRouter.get(
+  "/invoices/:id/pdf",
+  validate({ params: markPaidParamsSchema }),
+  asyncHandler(async (req, res) => {
+    const invoice = await prisma.invoice.findUnique({ where: { id: req.params.id } });
+    if (!invoice) {
+      throw new HttpError(404, "Invoice not found");
+    }
+
+    const pdfBytes = await renderInvoicePdf({
+      year: invoice.year,
+      month: invoice.month,
+      amountCents: invoice.amountCents,
+      status: invoice.status,
+      paidAt: invoice.paidAt,
+    });
+
+    const fileName = `invoice-${invoice.year}-${String(invoice.month).padStart(2, "0")}.pdf`;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    return res.send(Buffer.from(pdfBytes));
   }),
 );
 

@@ -89,3 +89,25 @@ export async function fetchInvoices(): Promise<Invoice[]> {
   const { items } = await request<InvoiceListResponse>("/billing/invoices", { method: "GET" });
   return items;
 }
+
+export async function downloadInvoicePdf(id: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/billing/invoices/${id}/pdf`, { method: "GET" });
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new ApiClientError(response.status, body?.message ?? "Failed to download invoice PDF");
+  }
+
+  return response.blob();
+}
+
+export async function downloadStatementPdf(): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/billing/invoices/statement/pdf`, { method: "GET" });
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new ApiClientError(response.status, body?.message ?? "Failed to download statement PDF");
+  }
+
+  return response.blob();
+}
