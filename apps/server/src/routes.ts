@@ -9,10 +9,12 @@ import { elementsProgressRouter, progressRouter } from "./modules/progress/route
 import { activityRouter } from "./modules/activity/routes.js";
 import { invitesRouter } from "./modules/invites/routes.js";
 import { contactRouter } from "./modules/contact/routes.js";
+import { billingRouter } from "./modules/billing/routes.js";
 
 export const apiRouter = Router();
 
 apiRouter.use("/auth", authRouter);
+apiRouter.use("/billing", billingRouter);
 apiRouter.use("/users", usersRouter);
 apiRouter.use("/projects", projectsRouter);
 apiRouter.use("/projects", elementsRouter);
