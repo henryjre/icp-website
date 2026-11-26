@@ -119,11 +119,13 @@ export const BTN_PRIMARY =
 // The page's upload dropzone: 2px dashed brand border, light fill, sky border on hover.
 const DASHED = "border-2 border-dashed border-brand-border bg-[#f5f7fc] transition-colors hover:border-brand-secondary/60 cursor-pointer";
 const NOTE = "col-span-full m-0 border-t border-brand-border/40 pt-2.5 text-[13px] text-brand-muted";
+// On phones the batch spans the row so the counts (passed vs failed/damaged) sit side by side.
+const WIDE = "col-span-2 sm:col-span-1";
 const CARD = "grid grid-cols-2 content-start gap-x-4 gap-y-2.5 rounded-xl border bg-white px-4 py-3 sm:grid-cols-4";
 
-function Kv({ label, value, tone = "" }: { label: string; value: ReactNode; tone?: string }) {
+function Kv({ label, value, tone = "", className = "" }: { label: string; value: ReactNode; tone?: string; className?: string }) {
   return (
-    <div className="grid min-w-0 content-start gap-0.5">
+    <div className={`grid min-w-0 content-start gap-0.5 ${className}`}>
       <small className={LABEL}>{label}</small>
       <span className={`break-words text-sm font-semibold tabular-nums ${tone}`}>{value}</span>
     </div>
@@ -193,10 +195,10 @@ function BatchCard({ stage, row, actions }: { stage: StageType; row: Row; action
   } else if (stage === "PRE_DELIVERY_INSPECTION") {
     cells = (
       <>
-        <Kv label="Batch" value={row.batch} />
+        <Kv label="Batch" value={row.batch} className={WIDE} />
         <Kv label="Passed" value={`${row.passed} pcs`} tone="text-green-700" />
         <Kv label="Failed" value={row.bad ? `${row.bad} pcs` : "0"} tone={row.bad ? "text-red-700" : EMPTY} />
-        {!row.bad ? <Kv label="Repair date" value="—" tone={EMPTY} /> : row.repairDate ? <Kv label="Repair date" value={fmtDate(row.repairDate)} /> : <Kv label="Repair date" value="Not repaired" tone="text-red-700" />}
+        {!row.bad ? <Kv label="Repair date" value="—" tone={EMPTY} className={WIDE} /> : row.repairDate ? <Kv label="Repair date" value={fmtDate(row.repairDate)} className={WIDE} /> : <Kv label="Repair date" value="Not repaired" tone="text-red-700" className={WIDE} />}
       </>
     );
     note = row.bad ? <><b className="font-semibold text-brand-primary">Observed Damage:</b> {row.note || "Not described"}</> : "No issues noted";
@@ -214,10 +216,10 @@ function BatchCard({ stage, row, actions }: { stage: StageType; row: Row; action
   } else {
     cells = (
       <>
-        <Kv label="Batch" value={row.batch} />
+        <Kv label="Batch" value={row.batch} className={WIDE} />
         <Kv label="Passed" value={`${row.passed} pcs`} tone="text-green-700" />
         <Kv label="With damage" value={row.bad ? `${row.bad} pcs` : "0"} tone={row.bad ? "text-[#b45309]" : EMPTY} />
-        <div />
+        <div className="hidden sm:block" />
       </>
     );
     note = row.note ? <><b className="font-semibold text-brand-primary">Remarks:</b> {row.note}</> : row.bad ? "No remarks" : "No issues noted";
@@ -290,8 +292,8 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
     if (added.length) setR((x) => ({ ...x, repairPhotos: [...x.repairPhotos, ...added] }));
   };
 
-  const field = (label: string, input: ReactNode) => (
-    <label className="grid min-w-0 content-start gap-0.5">
+  const field = (label: string, input: ReactNode, className = "") => (
+    <label className={`grid min-w-0 content-start gap-0.5 ${className}`}>
       <small className={LABEL}>{label}</small>
       {input}
     </label>
@@ -304,8 +306,8 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
   );
   const qty = (label: string, key: "passed" | "bad") =>
     field(label, <input type="number" min={0} step={1} inputMode="numeric" placeholder="0" value={r[key]} onChange={(e) => set({ [key]: e.target.value })} className={INPUT} />);
-  const batchField = (autoFocus: boolean) =>
-    field("Batch", <input value={r.batch} maxLength={30} autoFocus={autoFocus} onChange={(e) => set({ batch: e.target.value })} className={INPUT} />);
+  const batchField = (autoFocus: boolean, className = "") =>
+    field("Batch", <input value={r.batch} maxLength={30} autoFocus={autoFocus} onChange={(e) => set({ batch: e.target.value })} className={INPUT} />, className);
 
   let body: ReactNode;
   if (stage === "INSTALLATION") {
@@ -341,22 +343,22 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
   } else if (stage === "DELIVERY_RECEIVING") {
     body = (
       <>
-        {batchField(true)}
+        {batchField(true, WIDE)}
         {qty("Passed", "passed")}
         {qty("With damage", "bad")}
-        <div />
+        <div className="hidden sm:block" />
         {remarks}
       </>
     );
   } else {
     body = (
       <>
-        {batchField(true)}
+        {batchField(true, WIDE)}
         {qty("Passed", "passed")}
         {qty("Failed", "bad")}
         {bad > 0
-          ? field("Repair date", <input type="date" value={r.repairDate} onChange={(e) => set({ repairDate: e.target.value })} className={INPUT} />)
-          : <Kv label="Repair date" value="—" tone={EMPTY} />}
+          ? field("Repair date", <input type="date" value={r.repairDate} onChange={(e) => set({ repairDate: e.target.value })} className={INPUT} />, WIDE)
+          : <Kv label="Repair date" value="—" tone={EMPTY} className={WIDE} />}
         {bad > 0 ? (
           <label className={`${NOTE} flex items-center gap-2`}>
             <b className="whitespace-nowrap font-semibold text-brand-primary">Observed Damage:</b>
