@@ -177,18 +177,18 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
       const nameTone = isSel ? "font-bold text-brand-primary" : st === "done" ? "text-brand-primary" : st === "locked" ? "text-[#8a97ae]" : "text-brand-muted";
       return (
         <li key={key} className="relative flex min-w-0">
-          {i < STAGES.length - 1 && <span aria-hidden className={`absolute left-[calc(50%+24px)] right-[calc(-50%+24px)] top-[30px] z-0 h-0.5 rounded-sm sm:left-[60px] sm:right-[-14px] sm:top-8 ${line}`} />}
+          {i < STAGES.length - 1 && <span aria-hidden className={`absolute left-[calc(50%+24px)] right-[calc(-50%+24px)] top-[30px] z-0 h-0.5 rounded-sm sm:left-[calc(50%+26px)] sm:right-[calc(-50%+26px)] sm:top-[38px] ${line}`} />}
           <button
             type="button"
             disabled={st === "locked"}
             aria-current={isSel ? "step" : undefined}
             onClick={() => setSel(key)}
-            className={`relative grid flex-1 content-start justify-items-center gap-1.5 rounded-t-xl px-1 py-3 text-center transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:-outline-offset-[3px] focus-visible:outline-brand-primary sm:justify-items-start sm:gap-2.5 sm:px-4 sm:pb-4 sm:pt-3.5 sm:text-left ${isSel || st === "locked" ? "" : "hover:bg-[#f5f7fc]"}`}
+            className={`relative grid flex-1 content-start justify-items-center gap-1.5 px-1 py-3 text-center transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:-outline-offset-[3px] focus-visible:outline-brand-primary sm:gap-3 sm:px-4 sm:py-5 ${isSel || st === "locked" ? "" : "hover:bg-[#f5f7fc]"}`}
           >
             <span className={`relative z-[1] grid h-9 w-9 place-items-center rounded-full text-sm font-bold ${isSel ? "shadow-[0_0_0_4px_var(--brand-primary-soft)]" : "shadow-[0_0_0_4px_#fbfcfe]"} transition-shadow ${circle}`}>
               {st === "done" ? <Check className="h-4 w-4" aria-hidden /> : st === "locked" ? <Lock className="h-4 w-4" aria-hidden /> : i + 1}
             </span>
-            <span className="grid min-w-0 gap-1">
+            <span className="grid min-w-0 justify-items-center gap-1">
               <span className={`text-[12.5px] font-semibold leading-[1.3] sm:text-sm ${nameTone}`}>
                 <span className="hidden sm:inline">{m.name}</span>
                 <span className="sm:hidden">{short}</span>
@@ -196,7 +196,7 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
               <span className={`hidden text-[12.5px] tabular-nums sm:block ${st === "locked" ? "text-[#8a97ae]" : "text-brand-muted"}`}>
                 {record ? fmtDate(record.date) : st === "locked" && i > 0 ? `After ${STAGES[i - 1].short}` : "Not yet recorded"}
               </span>
-              {badge && <Badge {...badge} className="hidden justify-self-start sm:inline-flex" />}
+              {badge && <Badge {...badge} className="hidden sm:inline-flex" />}
             </span>
           </button>
         </li>
@@ -254,8 +254,8 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
     body = (
       <>
         <div ref={bandRef} className="relative rounded-t-2xl border-b border-brand-border/40 bg-[#fbfcfe]">
-          <ol aria-label="Stages" className="relative z-[1] m-0 grid list-none grid-cols-3 px-1 pt-1 sm:px-2 sm:pt-1.5">{steps}</ol>
-          <span ref={indRef} aria-hidden className={`pointer-events-none absolute left-0 top-0 z-0 w-0 rounded-t-xl border-b-[3px] border-brand-primary bg-brand-soft transition-[transform,width,top,height] duration-[380ms] ${EASE} motion-reduce:transition-none`} />
+          <ol aria-label="Stages" className="relative z-[1] m-0 grid list-none grid-cols-3 p-0">{steps}</ol>
+          <span ref={indRef} aria-hidden className={`pointer-events-none absolute left-0 top-0 z-0 w-0 border-b-[3px] border-brand-primary bg-brand-soft transition-[transform,width,top,height] duration-[380ms] ${EASE} motion-reduce:transition-none`} />
         </div>
         <div ref={windowRef} className={`overflow-hidden transition-[height] duration-[420ms] ${EASE} motion-reduce:transition-none`}>
           <div className={`flex items-start transition-transform duration-[420ms] ${EASE} motion-reduce:transition-none`} style={{ transform: `translateX(-${idx * 100}%)` }}>
