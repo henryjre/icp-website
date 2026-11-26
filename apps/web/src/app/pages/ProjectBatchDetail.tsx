@@ -5,7 +5,7 @@ import { Building2, Calendar, MapPin, ArrowRight, Layers, Search } from "lucide-
 import { PageBreadcrumb } from "../components/PageBreadcrumb";
 import { Paginator } from "../components/Paginator";
 import { apiClient, ApiClientError } from "../lib/api/client";
-import { ELEMENT_STATUSES, STATUS_STYLE } from "../lib/elementStatus";
+import { ELEMENT_STATUSES, statusStyle } from "../lib/elementStatus";
 
 const PAGE_SIZE = 50;
 
@@ -176,10 +176,10 @@ export function ProjectBatchDetail() {
                   to={`/projects/${project.projectCode}/e/${el.shortToken}`}
                   className="group block bg-white border border-brand-border/50 rounded-2xl p-4 sm:p-5 hover:shadow-md hover:border-brand-secondary/40 hover:-translate-y-0.5 transition-all"
                 >
-                  <div className={`w-full h-0.5 rounded-full mb-4 ${STATUS_STYLE[el.status].bar}`} />
+                  <div className={`w-full h-0.5 rounded-full mb-4 ${statusStyle(el.status).bar}`} />
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <h4 className="text-brand-primary text-sm font-bold leading-snug">{el.name}</h4>
-                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${STATUS_STYLE[el.status].badge}`}>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${statusStyle(el.status).badge}`}>
                       {el.status}
                     </span>
                   </div>

@@ -26,7 +26,7 @@ const photo = file.refine((f) => f.mimeType.startsWith("image/"), "Photos must b
 const photos = z.array(photo).max(10).default([]);
 const pdf = file.refine((f) => f.mimeType === "application/pdf", "Document must be a PDF.").nullable().default(null);
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.string().date();
 const personName = z.string().trim().min(1).max(120);
 const batch = z.string().trim().min(1).max(30);
 const quantity = z.number().int().min(1).max(100000);
@@ -80,8 +80,6 @@ export const installationBodySchema = z.object({
       remarks: text.optional(),
     }),
   ),
-  photos,
-  pdf,
 });
 
 export const stageBodySchemas = {

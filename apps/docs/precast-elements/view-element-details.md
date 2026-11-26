@@ -22,9 +22,10 @@ The element page may show:
 
 - Batch and serial number.
 - Element name and location.
-- Status, such as Casted or Delivered.
+- Status: Casted, Inspected, Received or Installed.
 - Casting date.
 - Test results.
+- Stage Records, with tabs for Pre-Delivery Inspection, Delivery Receiving, Installation and Summary. The Summary tab shows everything recorded for the element and has a **Download Excel** button.
 - Plan documents.
 - QR code or share link.
 - Activity history, if your role allows it.

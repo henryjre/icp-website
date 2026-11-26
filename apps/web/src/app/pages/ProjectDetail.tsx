@@ -54,7 +54,7 @@ import {
   transitionFast,
 } from "../lib/animations";
 
-import { ELEMENT_STATUSES, STATUS_STYLE } from "../lib/elementStatus";
+import { ELEMENT_STATUSES, statusStyle } from "../lib/elementStatus";
 
 const PlanViewer = React.lazy(() => import("../components/PlanViewer").then((module) => ({ default: module.PlanViewer })));
 const DocumentViewer = React.lazy(() => import("../components/DocumentViewer").then((module) => ({ default: module.DocumentViewer })));
@@ -986,7 +986,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                       {ELEMENT_STATUSES.map((st) => {
                         const n = batch[st.toLowerCase() as "casted" | "inspected" | "received" | "installed"];
                         return n > 0 ? (
-                          <span key={st} className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${STATUS_STYLE[st].badge}`}>
+                          <span key={st} className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${statusStyle(st).badge}`}>
                             {n} {st.toLowerCase()}
                           </span>
                         ) : null;

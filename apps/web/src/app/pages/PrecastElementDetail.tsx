@@ -53,7 +53,7 @@ import {
   VIEWPORT,
 } from "../lib/animations";
 
-import { STATUS_STYLE } from "../lib/elementStatus";
+import { statusStyle } from "../lib/elementStatus";
 
 const DocumentViewer = React.lazy(() => import("../components/DocumentViewer").then((module) => ({ default: module.DocumentViewer })));
 
@@ -800,7 +800,7 @@ export function PrecastElementDetail() {
               className="flex flex-wrap items-center gap-2 mb-3"
               variants={shouldReduceMotion ? undefined : heroItemVariants}
             >
-              <span className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full font-semibold ${STATUS_STYLE[element.status].bar} text-white`}>
+              <span className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full font-semibold ${statusStyle(element.status).hero} text-white`}>
                 <StatusIcon className="w-3 h-3" />
                 {element.status}
               </span>
@@ -982,7 +982,7 @@ export function PrecastElementDetail() {
                       label: "Status",
                       value: element.status,
                       icon: StatusIcon,
-                      badge: STATUS_STYLE[element.status].badge,
+                      badge: statusStyle(element.status).badge,
                     },
                     {
                       label: "Casting Date",

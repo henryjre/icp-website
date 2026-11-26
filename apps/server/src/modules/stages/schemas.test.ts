@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { formatInstallationLocation } from "@icp/shared";
-import { assertKeysUnderPrefix, inspectionBodySchema } from "./schemas.js";
+import { assertKeysUnderPrefix, inspectionBodySchema, installationBodySchema } from "./schemas.js";
 
 const photo = () => ({ s3Key: "k/a.jpg", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 10 });
 const row = (over: object = {}) => ({ batch: "1", quantity: 2, result: "PASSED", ...over });
@@ -31,4 +31,15 @@ test("own key accepted", () => assertKeysUnderPrefix(["p/x.jpg"], "p/"));
 test("location label", () => {
   assert.equal(formatInstallationLocation("CB-12", true), "CB-12E");
   assert.equal(formatInstallationLocation("CB-12", false), "CB-12");
+});
+test("impossible dates rejected", () => {
+  for (const date of ["2026-02-31", "2026-13-01"]) assert.equal(inspectionBodySchema.safeParse(body({}, { date })).success, false);
+});
+test("installation strips photos and pdf", () => {
+  const r = installationBodySchema.safeParse({
+    date: "2026-01-02", rows: [{ batch: "1", catchBasinNumber: "5", direction: "N", isEndPart: false }], photos: [photo()], pdf: photo(),
+  });
+  assert.equal(r.success, true);
+  assert.equal("photos" in r.data!, false);
+  assert.equal("pdf" in r.data!, false);
 });

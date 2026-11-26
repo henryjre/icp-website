@@ -41,7 +41,7 @@ export function SummaryPreview({ elementId, fileBase }: { elementId: string; fil
       a.href = url;
       a.download = `${fileBase.replace(/[^A-Za-z0-9._-]/g, "_") || "element"}-summary.xlsx`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (err) {
       toast.error(errorMessage(err, "Unable to download summary."));
     } finally {

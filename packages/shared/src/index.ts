@@ -388,8 +388,6 @@ export interface SaveInstallationRequestDTO {
     isEndPart: boolean;
     remarks?: string;
   }>;
-  photos: UploadedStageFileDTO[];
-  pdf: UploadedStageFileDTO | null;
 }
 
 export function formatInstallationLocation(catchBasinNumber: string, isEndPart: boolean): string {

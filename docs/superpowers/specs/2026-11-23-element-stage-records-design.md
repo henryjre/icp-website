@@ -113,7 +113,7 @@ StagePhoto
 - The manual status dropdown on the element page is removed. Status is driven by the stages. *(Our call: avoids the status and the records disagreeing.)*
 - Deleting the latest stage record moves the status back one step. Only the latest stage can be deleted.
 
-**Migration:** existing `Delivered` elements become `Received` with no stage records. Batch summaries, the batch page filter, the element badge and the activity log are updated for the four statuses. Batch cards show counts per status instead of "delivered · casted".
+**Migration:** existing `Delivered` elements are treated as `Received` (no stage records) by the code. Rewriting the stored values ships as a separate data migration in a later release, because the old server's Prisma client would throw on `Received` while migrations run during deploy. Batch summaries, the batch page filter, the element badge and the activity log are updated for the four statuses. Batch cards show counts per status instead of "delivered · casted".
 
 ## Permissions
 

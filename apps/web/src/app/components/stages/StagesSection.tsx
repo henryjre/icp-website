@@ -69,31 +69,38 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, onSt
     t.key !== "SUMMARY" && locked(t.key) ? { ...t, disabled: true, title: `Record ${previousOf(t.key)} first.` } : t,
   );
 
+  // Stage forms stay mounted (just hidden) so switching tabs keeps unsaved edits.
+  const stageBody = (stage: StageType) => {
+    const record = data!.records[stage];
+    const { canSave, canDelete } = data!.allowed[stage];
+    if (!record && !canSave) return <p className="text-sm text-brand-muted">Record {previousOf(stage)} first.</p>;
+    if (!record && !canEdit) return <p className="text-sm text-brand-muted">Not yet recorded.</p>;
+    const Form = FORMS[stage];
+    return (
+      <Form
+        key={`${stage}-${record?.updatedAt ?? "new"}`}
+        elementId={elementId}
+        record={record}
+        canEdit={canEdit && canSave}
+        canDelete={canDelete}
+        defaultBatch={elementBatch}
+        onSaved={onSaved}
+      />
+    );
+  };
+
   let body;
   if (error) body = <p className="text-sm text-red-600">{error}</p>;
   else if (!data) body = <p className="text-sm text-brand-muted">Loading...</p>;
-  else if (tab === "SUMMARY") body = <SummaryPreview elementId={elementId} fileBase={fileBase} />;
   else {
-    const record = data.records[tab];
-    const { canSave, canDelete } = data.allowed[tab];
-    if (!record && !canSave) {
-      body = <p className="text-sm text-brand-muted">Record {previousOf(tab)} first.</p>;
-    } else if (!record && !canEdit) {
-      body = <p className="text-sm text-brand-muted">Not yet recorded.</p>;
-    } else {
-      const Form = FORMS[tab];
-      body = (
-        <Form
-          key={`${tab}-${record?.updatedAt ?? "new"}`}
-          elementId={elementId}
-          record={record}
-          canEdit={canEdit && canSave}
-          canDelete={canDelete}
-          defaultBatch={elementBatch}
-          onSaved={onSaved}
-        />
-      );
-    }
+    body = (
+      <>
+        {STAGE_ORDER.map((stage) => (
+          <div key={stage} hidden={tab !== stage}>{stageBody(stage)}</div>
+        ))}
+        {tab === "SUMMARY" && <SummaryPreview elementId={elementId} fileBase={fileBase} />}
+      </>
+    );
   }
 
   return (

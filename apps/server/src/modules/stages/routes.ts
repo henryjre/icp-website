@@ -161,13 +161,16 @@ elementsStagesRouter.put(
     const prefix = stageKeyPrefix(element.projectId, element.shortToken);
     const userId = req.user!.id;
 
+    // Installation has no files; the schema strips them
+    const { photos, pdf } = "photos" in body ? body : { photos: [], pdf: null };
     const repairPhotos =
       stage === "PRE_DELIVERY_INSPECTION" ? (body as InspectionBody).rows.flatMap((r) => r.repairPhotos) : [];
-    const newKeys = [...body.photos, ...repairPhotos, ...(body.pdf ? [body.pdf] : [])].map((f) => f.s3Key);
+    const newKeys = [...photos, ...repairPhotos, ...(pdf ? [pdf] : [])].map((f) => f.s3Key);
     assertKeysUnderPrefix(newKeys, prefix);
     if (new Set(newKeys).size !== newKeys.length) throw new HttpError(400, "Duplicate file in upload.");
 
     const { record, status, oldKeys } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Element" WHERE "id" = ${elementId} FOR UPDATE`;
       const current = await tx.element.findUniqueOrThrow({ where: { id: elementId } });
       const existing = (await tx.stageRecord.findMany({ where: { elementId }, select: { stage: true } })).map(
         (r) => r.stage,
@@ -187,18 +190,18 @@ elementsStagesRouter.put(
         if (prior.documentId) await tx.document.delete({ where: { id: prior.documentId } });
       }
 
-      const document = body.pdf
+      const document = pdf
         ? await tx.document.create({
             data: {
               projectId: element.projectId,
               elementId,
               scope: "ELEMENT",
               category: stage === "PRE_DELIVERY_INSPECTION" ? "INSPECTION_SHEET" : "DELIVERY_RECEIPT",
-              name: body.pdf.name,
+              name: pdf.name,
               docType: "PDF",
-              sizeBytes: body.pdf.sizeBytes,
-              mimeType: body.pdf.mimeType,
-              s3Key: body.pdf.s3Key,
+              sizeBytes: pdf.sizeBytes,
+              mimeType: pdf.mimeType,
+              s3Key: pdf.s3Key,
               uploadedById: userId,
             },
           })
@@ -216,14 +219,14 @@ elementsStagesRouter.put(
         update: data,
       });
 
-      const photo = (f: (typeof body.photos)[number]) => ({
+      const photo = (f: (typeof photos)[number]) => ({
         s3Key: f.s3Key,
         name: f.name,
         mimeType: f.mimeType,
         sizeBytes: f.sizeBytes,
       });
-      if (body.photos.length) {
-        await tx.stagePhoto.createMany({ data: body.photos.map((f) => ({ ...photo(f), stageRecordId: saved.id })) });
+      if (photos.length) {
+        await tx.stagePhoto.createMany({ data: photos.map((f) => ({ ...photo(f), stageRecordId: saved.id })) });
       }
 
       if (stage === "PRE_DELIVERY_INSPECTION") {
@@ -280,6 +283,11 @@ elementsStagesRouter.put(
       });
 
       return { record: await tx.stageRecord.findUniqueOrThrow({ where: { id: saved.id }, include }), status, oldKeys };
+    }).catch((error) => {
+      if ((error as { code?: string }).code === "P2002") {
+        throw new HttpError(409, "This stage was just saved by someone else. Reload and try again.");
+      }
+      throw error;
     });
 
     await removeKeys(keysToRemove(oldKeys, newKeys));
@@ -296,6 +304,8 @@ elementsStagesRouter.delete(
     const element = await loadElement(elementId);
 
     const { status, keys } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Element" WHERE "id" = ${elementId} FOR UPDATE`;
+      const current = await tx.element.findUniqueOrThrow({ where: { id: elementId } });
       const records = await tx.stageRecord.findMany({ where: { elementId }, select: { id: true, stage: true } });
       if (!canDeleteStage(stage, records.map((r) => r.stage))) {
         throw new HttpError(409, "Only the latest stage can be deleted.");
@@ -306,7 +316,7 @@ elementsStagesRouter.delete(
       await tx.stageRecord.delete({ where: { id: record.id } });
       if (withDoc.documentId) await tx.document.delete({ where: { id: withDoc.documentId } });
 
-      const status = statusAfterDelete(stage);
+      const status = statusAfterDelete(stage, current.status);
       await tx.element.update({ where: { id: elementId }, data: { status } });
       await tx.activity.create({
         data: {

@@ -54,7 +54,6 @@
 - [ ] **Step 2: Write migration 1** by hand: only `ALTER TYPE "ElementStatus" ADD VALUE 'Inspected'` / `'Received'` / `'Installed'` and `ALTER TYPE "DocumentCategory" ADD VALUE 'INSPECTION_SHEET'` / `'DELIVERY_RECEIPT'`.
 - [ ] **Step 3: Generate migration 2** with `pnpm --filter @icp/server prisma:migrate -- --create-only --name element_stage_records`, rename the folder to the timestamp above, then append:
   ```sql
-  UPDATE "Element" SET "status" = 'Received' WHERE "status" = 'Delivered';
   ALTER TABLE "InspectionRow" ADD CONSTRAINT "InspectionRow_failed_needs_damage"
     CHECK ("result" <> 'FAILED' OR "observedDamage" IS NOT NULL);
   ALTER TABLE "StagePhoto" ADD CONSTRAINT "StagePhoto_one_parent"
@@ -295,4 +294,4 @@
 
 - [ ] Run `pnpm --filter @icp/server test && pnpm build && pnpm test:migrations` and `node scripts/check-zero-downtime-migrations.mjs apps/server/prisma/migrations/20261126*/migration.sql`. Expected: all pass.
 - [ ] Walk the full flow once more on a fresh element and on a migrated `Received` element (Review Focus 3).
-- [ ] Note for the deploy: migrations run before the new server starts. Old server code still writes `Delivered` until it is replaced, and the mapper covers that window.
+- [ ] Note for the deploy: migrations run while the old server still serves, and the old Prisma client throws on an unknown `Received` value. So this release does NOT update existing `Delivered` rows; the new code treats `Delivered` as `Received` everywhere. The data `UPDATE "Element" SET "status" = 'Received' WHERE "status" = 'Delivered'` ships as a separate migration in a later release.

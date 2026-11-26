@@ -20,10 +20,21 @@ Admins and editors can edit precast elements. Only admins can delete an element.
 
 ## Common updates
 
-- Change the element status from **Casted** to **Delivered**.
 - Correct the batch or serial number.
 - Update the location.
 - Correct the casting date.
+
+## Status and stage records
+
+An element's status is set by its stage records, so it is not edited by hand. The four statuses are **Casted**, **Inspected**, **Received** and **Installed**.
+
+To move an element forward, open the **Stage Records** section on the element page and save the next stage:
+
+1. **Pre-Delivery Inspection** sets the status to **Inspected**.
+2. **Delivery Receiving** sets the status to **Received**.
+3. **Installation** sets the status to **Installed**.
+
+Only the latest stage can be deleted. Deleting it moves the status back one step.
 
 ## Expected result
 

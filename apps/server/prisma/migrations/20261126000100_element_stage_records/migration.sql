@@ -158,7 +158,6 @@ ALTER TABLE "StagePhoto" ADD CONSTRAINT "StagePhoto_stageRecordId_fkey" FOREIGN 
 ALTER TABLE "StagePhoto" ADD CONSTRAINT "StagePhoto_inspectionRowId_fkey" FOREIGN KEY ("inspectionRowId") REFERENCES "InspectionRow"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 
-UPDATE "Element" SET "status" = 'Received' WHERE "status" = 'Delivered';
 ALTER TABLE "InspectionRow" ADD CONSTRAINT "InspectionRow_failed_needs_damage"
   CHECK ("result" <> 'FAILED' OR "observedDamage" IS NOT NULL);
 ALTER TABLE "StagePhoto" ADD CONSTRAINT "StagePhoto_one_parent"

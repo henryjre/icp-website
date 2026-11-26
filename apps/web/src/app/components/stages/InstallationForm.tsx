@@ -25,8 +25,6 @@ export function InstallationForm({ elementId, record, canEdit, canDelete, defaul
     if (rows.some((r) => !r.batch.trim() || !r.catchBasinNumber.trim())) return void toast.error("Each row needs a batch and a catch basin number.");
     void save({
       date,
-      photos: [],
-      pdf: null,
       rows: rows.map((r) => ({
         batch: r.batch.trim(),
         catchBasinNumber: r.catchBasinNumber.trim(),

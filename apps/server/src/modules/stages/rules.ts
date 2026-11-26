@@ -28,9 +28,12 @@ export function canDeleteStage(stage: StageType, existing: StageType[]): boolean
   return existing.includes(stage) && !STAGE_ORDER.slice(index + 1).some((later) => existing.includes(later));
 }
 
-export function statusAfterDelete(stage: StageType): ElementStatus {
+export function statusAfterDelete(stage: StageType, status: string): ElementStatus {
   const index = STAGE_ORDER.indexOf(stage);
-  return index === 0 ? "Casted" : STAGE_STATUS[STAGE_ORDER[index - 1]];
+  const fallback = index === 0 ? "Casted" : STAGE_STATUS[STAGE_ORDER[index - 1]];
+  // a legacy element can sit above the deleted stage's status; never lower it
+  if (rank(status) > rank(STAGE_STATUS[stage])) return status === "Delivered" ? "Received" : (status as ElementStatus);
+  return fallback;
 }
 
 export function stageKeyPrefix(projectId: string, shortToken: string): string {
