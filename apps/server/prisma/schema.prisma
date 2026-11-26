@@ -344,8 +344,10 @@ model InspectionRow {
   stageRecordId  String
   sortOrder      Int
   batch          String
-  quantity       Int
-  result         InspectionResult
+  passedQty      Int               @default(0)
+  failedQty      Int               @default(0)
+  quantity       Int? // legacy, unused
+  result         InspectionResult? // legacy, unused
   observedDamage String?
   repairDate     DateTime?        @db.Date
 
@@ -360,8 +362,10 @@ model ReceivingRow {
   stageRecordId String
   sortOrder     Int
   batch         String
-  quantity      Int
-  result        ReceivingResult
+  passedQty     Int              @default(0)
+  damagedQty    Int              @default(0)
+  quantity      Int? // legacy, unused
+  result        ReceivingResult? // legacy, unused
   remarks       String?
 
   stageRecord StageRecord @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)

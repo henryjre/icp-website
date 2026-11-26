@@ -227,8 +227,8 @@ export async function mapStageRecord(record: StageRecordFull): Promise<StageReco
           bySort(record.inspection).map(async (row) => ({
             id: row.id,
             batch: row.batch,
-            quantity: row.quantity,
-            result: row.result,
+            passedQty: row.passedQty,
+            failedQty: row.failedQty,
             observedDamage: row.observedDamage,
             repairDate: row.repairDate ? toDateOnly(row.repairDate) : null,
             repairPhotos: await Promise.all(byCreated(row.photos).map(photo)),
@@ -238,8 +238,8 @@ export async function mapStageRecord(record: StageRecordFull): Promise<StageReco
         ? bySort(record.receiving).map((r) => ({
             id: r.id,
             batch: r.batch,
-            quantity: r.quantity,
-            result: r.result,
+            passedQty: r.passedQty,
+            damagedQty: r.damagedQty,
             remarks: r.remarks,
           }))
         : bySort(record.install).map((r) => ({
@@ -261,7 +261,7 @@ export async function mapStageRecord(record: StageRecordFull): Promise<StageReco
       : null,
     photos: await Promise.all(byCreated(record.photos).map(photo)),
     rows,
-    updatedBy: record.updatedBy.email,
+    updatedBy: record.updatedBy.fullName,
     updatedAt: record.updatedAt.toISOString(),
   };
 }

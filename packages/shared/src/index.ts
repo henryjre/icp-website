@@ -7,8 +7,6 @@ export type ProjectStatus = "Completed" | "Ongoing";
 
 export type ElementStatus = "Casted" | "Inspected" | "Received" | "Installed";
 export type StageType = "PRE_DELIVERY_INSPECTION" | "DELIVERY_RECEIVING" | "INSTALLATION";
-export type InspectionResult = "PASSED" | "FAILED";
-export type ReceivingResult = "PASSED" | "WITH_DAMAGE";
 export type CardinalDirection = "N" | "E" | "S" | "W";
 
 export type ActivityType =
@@ -302,8 +300,8 @@ export interface StagePhotoDTO {
 export interface InspectionRowDTO {
   id: string;
   batch: string;
-  quantity: number;
-  result: InspectionResult;
+  passedQty: number;
+  failedQty: number;
   observedDamage: string | null;
   repairDate: string | null;
   repairPhotos: StagePhotoDTO[];
@@ -312,8 +310,8 @@ export interface InspectionRowDTO {
 export interface ReceivingRowDTO {
   id: string;
   batch: string;
-  quantity: number;
-  result: ReceivingResult;
+  passedQty: number;
+  damagedQty: number;
   remarks: string | null;
 }
 
@@ -361,8 +359,8 @@ export interface SaveInspectionRequestDTO {
   personName: string;
   rows: Array<{
     batch: string;
-    quantity: number;
-    result: InspectionResult;
+    passedQty: number;
+    failedQty: number;
     observedDamage?: string;
     repairDate?: string;
     repairPhotos: UploadedStageFileDTO[];
@@ -374,7 +372,7 @@ export interface SaveInspectionRequestDTO {
 export interface SaveReceivingRequestDTO {
   date: string;
   personName: string;
-  rows: Array<{ batch: string; quantity: number; result: ReceivingResult; remarks?: string }>;
+  rows: Array<{ batch: string; passedQty: number; damagedQty: number; remarks?: string }>;
   photos: UploadedStageFileDTO[];
   pdf: UploadedStageFileDTO | null;
 }
@@ -391,5 +389,5 @@ export interface SaveInstallationRequestDTO {
 }
 
 export function formatInstallationLocation(catchBasinNumber: string, isEndPart: boolean): string {
-  return isEndPart ? `${catchBasinNumber}E` : catchBasinNumber;
+  return isEndPart ? `${catchBasinNumber} + E` : catchBasinNumber;
 }

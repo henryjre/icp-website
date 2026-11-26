@@ -29,8 +29,11 @@ const pdf = file.refine((f) => f.mimeType === "application/pdf", "Document must 
 const date = z.string().date();
 const personName = z.string().trim().min(1).max(120);
 const batch = z.string().trim().min(1).max(30);
-const quantity = z.number().int().min(1).max(100000);
+const qty = z.number().int().min(0).max(100000);
 const text = z.string().trim().max(1000);
+const needsPieces = (total: number, ctx: z.RefinementCtx) => {
+  if (total === 0) ctx.addIssue({ code: "custom", path: ["passedQty"], message: "Enter at least one piece." });
+};
 const rows = <T extends z.ZodTypeAny>(row: T) => z.array(row).min(1).max(50);
 
 export const inspectionBodySchema = z.object({
@@ -40,19 +43,20 @@ export const inspectionBodySchema = z.object({
     z
       .object({
         batch,
-        quantity,
-        result: z.enum(["PASSED", "FAILED"]),
+        passedQty: qty,
+        failedQty: qty,
         observedDamage: text.optional(),
         repairDate: date.optional(),
         repairPhotos: photos,
       })
       .superRefine((row, ctx) => {
-        if (row.result === "FAILED" && !row.observedDamage) {
+        needsPieces(row.passedQty + row.failedQty, ctx);
+        if (row.failedQty > 0 && !row.observedDamage) {
           ctx.addIssue({ code: "custom", path: ["observedDamage"], message: "Describe the observed damage." });
         }
       })
       .transform((row) =>
-        row.result === "PASSED"
+        row.failedQty === 0
           ? { ...row, observedDamage: undefined, repairDate: undefined, repairPhotos: [] }
           : row,
       ),
@@ -64,7 +68,11 @@ export const inspectionBodySchema = z.object({
 export const receivingBodySchema = z.object({
   date,
   personName,
-  rows: rows(z.object({ batch, quantity, result: z.enum(["PASSED", "WITH_DAMAGE"]), remarks: text.optional() })),
+  rows: rows(
+    z
+      .object({ batch, passedQty: qty, damagedQty: qty, remarks: text.optional() })
+      .superRefine((row, ctx) => needsPieces(row.passedQty + row.damagedQty, ctx)),
+  ),
   photos,
   pdf,
 });

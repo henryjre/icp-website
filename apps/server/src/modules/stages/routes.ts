@@ -103,7 +103,7 @@ elementsStagesRouter.get(
   }),
 );
 
-const summaryInclude = { inspection: true, receiving: true, install: true, photos: true } satisfies Prisma.StageRecordInclude;
+const summaryInclude = { inspection: { include: { photos: true } }, receiving: true, install: true, photos: true } satisfies Prisma.StageRecordInclude;
 
 async function loadSummary(elementId: string) {
   const element = await prisma.element.findUnique({ where: { id: elementId }, include: { project: true } });
@@ -236,8 +236,8 @@ elementsStagesRouter.put(
               stageRecordId: saved.id,
               sortOrder: i,
               batch: row.batch,
-              quantity: row.quantity,
-              result: row.result,
+              passedQty: row.passedQty,
+              failedQty: row.failedQty,
               observedDamage: row.observedDamage ?? null,
               repairDate: row.repairDate ? toDate(row.repairDate) : null,
               photos: { create: row.repairPhotos.map(photo) },
@@ -250,8 +250,8 @@ elementsStagesRouter.put(
             stageRecordId: saved.id,
             sortOrder: i,
             batch: row.batch,
-            quantity: row.quantity,
-            result: row.result,
+            passedQty: row.passedQty,
+            damagedQty: row.damagedQty,
             remarks: row.remarks ?? null,
           })),
         });

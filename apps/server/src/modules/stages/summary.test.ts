@@ -16,16 +16,27 @@ test("empty element shows not recorded", () =>
   assert.deepEqual(buildSummarySheet(el(), [], now).sections.map((s) => s.emptyText), ["Not yet recorded", "Not yet recorded", "Not yet recorded"]));
 test("legacy Delivered prints as Received", () =>
   assert.deepEqual(buildSummarySheet(el(), [], now).header.find(([k]) => k === "Status"), ["Status", "Received"]));
-test("failed row printed", () =>
+test("inspection row printed", () =>
   assert.deepEqual(
-    section([rec("PRE_DELIVERY_INSPECTION", { inspection: [{ batch: "3", quantity: 10, result: "FAILED", observedDamage: "Chipped edge", repairDate: d("2026-11-20"), sortOrder: 0 }] })], 0).rows[0],
-    ["3", "10", "Failed", "Chipped edge", "2026-11-20"],
+    section([rec("PRE_DELIVERY_INSPECTION", { inspection: [
+      { batch: "3", passedQty: 10, failedQty: 2, observedDamage: "Chipped edge", repairDate: d("2026-11-20"), photos: [1, 2], sortOrder: 0 },
+      { batch: "4", passedQty: 8, failedQty: 0, observedDamage: null, repairDate: null, photos: [], sortOrder: 1 },
+    ] })], 0).rows,
+    [["3", "10", "2", "Chipped edge", "2026-11-20", "2"], ["4", "8", "0", "", "", ""]],
   ));
-test("end part location", () =>
-  assert.equal(section([rec("INSTALLATION", { install: [{ batch: "3", catchBasinNumber: "CB-12", isEndPart: true, direction: "N", remarks: null, sortOrder: 0 }] })], 2).rows[0][1], "CB-12E"));
+test("receiving row printed", () =>
+  assert.deepEqual(
+    section([rec("DELIVERY_RECEIVING", { receiving: [{ batch: "3", passedQty: 11, damagedQty: 1, remarks: null, sortOrder: 0 }] })], 1).rows[0],
+    ["3", "11", "1", ""],
+  ));
+test("installation row printed", () =>
+  assert.deepEqual(
+    section([rec("INSTALLATION", { install: [{ batch: "3", catchBasinNumber: "CB-12", isEndPart: true, direction: "E", remarks: null, sortOrder: 0 }] })], 2).rows[0],
+    ["CB-12 + E", "3", "East", ""],
+  ));
 test("formula text stays text", async () => {
   const text = '=HYPERLINK("x")';
-  const sheet = section([rec("DELIVERY_RECEIVING", { receiving: [{ batch: "3", quantity: 1, result: "WITH_DAMAGE", remarks: text, sortOrder: 0 }] })], 1);
+  const sheet = section([rec("DELIVERY_RECEIVING", { receiving: [{ batch: "3", passedQty: 0, damagedQty: 1, remarks: text, sortOrder: 0 }] })], 1);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load((await toXlsxBuffer({ title: "t", header: [], sections: [sheet] })) as any);
   let found: ExcelJS.Cell | undefined;
@@ -33,10 +44,10 @@ test("formula text stays text", async () => {
   assert.equal(found?.type, ExcelJS.ValueType.String);
 });
 
-test("installation has only Date field", () =>
-  assert.deepEqual(section([rec("INSTALLATION", {})], 2).fields.map(([k]) => k), ["Date"]));
+test("installation has only its date field", () =>
+  assert.deepEqual(section([rec("INSTALLATION", {})], 2).fields.map(([k]) => k), ["Installation Date"]));
 test("inspection fields", () =>
   assert.deepEqual(section([rec("PRE_DELIVERY_INSPECTION", { documentId: "x", photos: [1, 2] })], 0).fields,
-    [["Date", "2026-11-10"], ["Inspected By", "Ann"], ["Post-Fabrication Photos", "2"], ["RIN Attached", "Yes"]]));
+    [["Inspection Date", "2026-11-10"], ["Inspected by", "Ann"], ["Post-fabrication photos", "2"], ["RIN / Inspection Sheet", "Attached"]]));
 test("exported is Manila date", () =>
   assert.deepEqual(buildSummarySheet(el(), [], new Date("2026-11-25T20:00:00Z")).header.at(-1), ["Exported", "2026-11-26"]));

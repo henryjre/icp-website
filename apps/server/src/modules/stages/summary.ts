@@ -3,11 +3,11 @@ import { formatInstallationLocation, type SummarySheetDTO, type StageType } from
 import { toDateLabelParts, toDateOnly } from "../../utils/date.js";
 
 export type StageRecordWithRows = Prisma.StageRecordGetPayload<{
-  include: { inspection: true; receiving: true; install: true; photos: true };
+  include: { inspection: { include: { photos: true } }; receiving: true; install: true; photos: true };
 }>;
 
-const RESULT: Record<string, string> = { PASSED: "Passed", FAILED: "Failed", WITH_DAMAGE: "With Damage" };
-const yesNo = (v: unknown) => (v ? "Yes" : "No");
+const DIRECTION: Record<string, string> = { N: "North", E: "East", S: "South", W: "West" };
+const attached = (v: unknown) => (v ? "Attached" : "None");
 const bySort = <T extends { sortOrder: number }>(rows: T[]) => [...rows].sort((a, b) => a.sortOrder - b.sortOrder);
 
 export function buildSummarySheet(
@@ -19,6 +19,7 @@ export function buildSummarySheet(
   const section = (
     stage: StageType,
     title: string,
+    dateLabel: string,
     extraFields: ((r: StageRecordWithRows) => [string, string])[],
     columns: string[],
     rows: (r: StageRecordWithRows) => string[][],
@@ -28,7 +29,7 @@ export function buildSummarySheet(
       title,
       fields: r
         ? ([
-            ["Date", toDateOnly(r.date)],
+            [dateLabel, toDateOnly(r.date)],
             ...extraFields.map((f) => f(r)),
           ] as [string, string][])
         : [],
@@ -51,15 +52,20 @@ export function buildSummarySheet(
       ["Exported", toDateLabelParts(exportedAt).date],
     ],
     sections: [
-      section("PRE_DELIVERY_INSPECTION", "Pre-Delivery Inspection", [(r) => ["Inspected By", r.personName ?? ""], (r) => ["Post-Fabrication Photos", String(r.photos.length)], (r) => ["RIN Attached", yesNo(r.documentId)]],
-        ["Batch", "Qty", "Result", "Observed Damage", "Repair Date"],
-        (r) => bySort(r.inspection).map((x) => [x.batch, String(x.quantity), RESULT[x.result], x.observedDamage ?? "", x.repairDate ? toDateOnly(x.repairDate) : ""])),
-      section("DELIVERY_RECEIVING", "Delivery Receiving", [(r) => ["Received By", r.personName ?? ""], (r) => ["Delivery Photos", String(r.photos.length)], (r) => ["Receipt Attached", yesNo(r.documentId)]],
-        ["Batch", "Qty", "Result", "Remarks"],
-        (r) => bySort(r.receiving).map((x) => [x.batch, String(x.quantity), RESULT[x.result], x.remarks ?? ""])),
-      section("INSTALLATION", "Installation", [],
-        ["Batch", "Location", "Direction", "Remarks"],
-        (r) => bySort(r.install).map((x) => [x.batch, formatInstallationLocation(x.catchBasinNumber, x.isEndPart), x.direction, x.remarks ?? ""])),
+      section("PRE_DELIVERY_INSPECTION", "Pre-Delivery Inspection", "Inspection Date",
+        [(r) => ["Inspected by", r.personName ?? ""], (r) => ["Post-fabrication photos", String(r.photos.length)], (r) => ["RIN / Inspection Sheet", attached(r.documentId)]],
+        ["Batch", "Passed", "Failed", "Observed Damage", "Repair Date", "Repair Photos"],
+        (r) => bySort(r.inspection).map((x) => {
+          const failed = x.failedQty > 0;
+          return [x.batch, String(x.passedQty), String(x.failedQty), failed ? x.observedDamage ?? "" : "", failed && x.repairDate ? toDateOnly(x.repairDate) : "", failed ? String(x.photos.length) : ""];
+        })),
+      section("DELIVERY_RECEIVING", "Delivery Receiving", "Delivery Date",
+        [(r) => ["Received by", r.personName ?? ""], (r) => ["Delivery photos", String(r.photos.length)], (r) => ["Delivery Receipt", attached(r.documentId)]],
+        ["Batch", "Passed", "With Damage", "Remarks"],
+        (r) => bySort(r.receiving).map((x) => [x.batch, String(x.passedQty), String(x.damagedQty), x.remarks ?? ""])),
+      section("INSTALLATION", "Installation", "Installation Date", [],
+        ["Catch Basin Number", "Batch", "Cardinal Direction", "Remarks"],
+        (r) => bySort(r.install).map((x) => [formatInstallationLocation(x.catchBasinNumber, x.isEndPart), x.batch, DIRECTION[x.direction], x.remarks ?? ""])),
     ],
   };
 }

@@ -34,25 +34,29 @@ type ElementSeed = {
   legacyDelivered?: boolean;
 };
 
-const inspected = (date: string, batch: string, qty: number, failed = false): StageSeed => ({
+// Rows are [batch, passed, failed|damaged]; failed inspection pieces are repaired on the inspection date unless `unrepaired`.
+type QtyRow = [batch: string, passed: number, bad?: number];
+const inspected = (date: string, rows: QtyRow[], unrepaired = false): StageSeed => ({
   stage: "PRE_DELIVERY_INSPECTION",
   date,
   person: "Engr. R. Santos",
-  rows: [
-    { batch, quantity: qty, result: "PASSED" },
-    ...(failed
-      ? [{ batch: `${batch}-B`, quantity: 2, result: "FAILED" as const, observedDamage: "Chipped edge on lifting point", repairDate: d(date) }]
-      : []),
-  ],
+  rows: rows.map(([batch, passedQty, failedQty = 0]) => ({
+    batch,
+    passedQty,
+    failedQty,
+    ...(failedQty ? { observedDamage: "Chipped edge on lifting point", repairDate: unrepaired ? null : d(date) } : {}),
+  })),
 });
-const received = (date: string, batch: string, qty: number, damaged = false): StageSeed => ({
+const received = (date: string, rows: QtyRow[]): StageSeed => ({
   stage: "DELIVERY_RECEIVING",
   date,
-  person: "J. Dela Cruz (site foreman)",
-  rows: [
-    { batch, quantity: qty, result: "PASSED", remarks: "Complete, no issues" },
-    ...(damaged ? [{ batch: `${batch}-B`, quantity: 1, result: "WITH_DAMAGE" as const, remarks: "Hairline crack on one corner, noted on DR" }] : []),
-  ],
+  person: "J. Dela Cruz",
+  rows: rows.map(([batch, passedQty, damagedQty = 0]) => ({
+    batch,
+    passedQty,
+    damagedQty,
+    remarks: damagedQty ? "Hairline crack on one corner, noted on DR" : null,
+  })),
 });
 const installed = (date: string, batch: string, cb: number): StageSeed => ({
   stage: "INSTALLATION",
@@ -77,12 +81,12 @@ const SAMPLE: { name: string; location: string; client: string; started: string;
     started: "2026-08-03",
     status: "Ongoing",
     elements: [
-      { batch: 1, serial: "MDI-CB-001", name: "Catch Basin Cover", location: "J.P. Rizal St.", cast: "2026-09-02", stages: [inspected("2026-09-20", "B1", 12), received("2026-09-24", "B1", 12), installed("2026-10-01", "B1", 12)] },
-      { batch: 1, serial: "MDI-CB-002", name: "Catch Basin Cover", location: "J.P. Rizal St.", cast: "2026-09-02", stages: [inspected("2026-09-20", "B1", 10, true), received("2026-09-25", "B1", 10, true)] },
-      { batch: 1, serial: "MDI-BC-001", name: "Precast Box Culvert 1.2 x 1.2 m", location: "Sumulong Hwy.", cast: "2026-09-05", stages: [inspected("2026-09-22", "B1", 4)] },
+      { batch: 1, serial: "MDI-CB-001", name: "Catch Basin Cover", location: "J.P. Rizal St.", cast: "2026-09-02", stages: [inspected("2026-09-20", [["B1", 12]]), received("2026-09-24", [["B1", 12]]), installed("2026-10-01", "B1", 12)] },
+      { batch: 1, serial: "MDI-CB-002", name: "Catch Basin Cover", location: "J.P. Rizal St.", cast: "2026-09-02", stages: [inspected("2026-09-20", [["B1", 10, 2], ["B2", 8]]), received("2026-09-25", [["B1", 11, 1], ["B2", 8]])] },
+      { batch: 1, serial: "MDI-BC-001", name: "Precast Box Culvert 1.2 x 1.2 m", location: "Sumulong Hwy.", cast: "2026-09-05", stages: [inspected("2026-09-22", [["B1", 4]])] },
       { batch: 2, serial: "MDI-CB-003", name: "Catch Basin Cover", location: "Gil Fernando Ave.", cast: "2026-10-14", stages: [] },
       { batch: 2, serial: "MDI-CB-004", name: "Catch Basin Cover", location: "Gil Fernando Ave.", cast: "2026-10-14", stages: [] },
-      { batch: 2, serial: "MDI-PP-001", name: "Precast Pipe 910 mm", location: "Gil Fernando Ave.", cast: "2026-10-16", stages: [inspected("2026-11-03", "B2", 8, true)] },
+      { batch: 2, serial: "MDI-PP-001", name: "Precast Pipe 910 mm", location: "Gil Fernando Ave.", cast: "2026-10-16", stages: [inspected("2026-11-03", [["B2", 8, 1]], true)] },
     ],
   },
   {
@@ -93,8 +97,8 @@ const SAMPLE: { name: string; location: string; client: string; started: string;
     status: "Completed",
     completed: "2026-07-30",
     elements: [
-      { batch: 1, serial: "PRC-CB-001", name: "Catch Basin Body", location: "C. Raymundo Ave.", cast: "2026-04-01", stages: [inspected("2026-04-15", "B1", 6), received("2026-04-18", "B1", 6), installed("2026-04-25", "B1", 40)] },
-      { batch: 1, serial: "PRC-CB-002", name: "Catch Basin Body", location: "C. Raymundo Ave.", cast: "2026-04-01", stages: [inspected("2026-04-15", "B1", 6), received("2026-04-18", "B1", 6), installed("2026-04-26", "B1", 42)] },
+      { batch: 1, serial: "PRC-CB-001", name: "Catch Basin Body", location: "C. Raymundo Ave.", cast: "2026-04-01", stages: [inspected("2026-04-15", [["B1", 6]]), received("2026-04-18", [["B1", 6]]), installed("2026-04-25", "B1", 40)] },
+      { batch: 1, serial: "PRC-CB-002", name: "Catch Basin Body", location: "C. Raymundo Ave.", cast: "2026-04-01", stages: [inspected("2026-04-15", [["B1", 6]]), received("2026-04-18", [["B1", 6]]), installed("2026-04-26", "B1", 42)] },
       // Delivered before the stage records feature existed: no records, stored with the legacy status.
       { batch: 1, serial: "PRC-CB-003", name: "Catch Basin Body", location: "C. Raymundo Ave.", cast: "2026-04-03", stages: [], legacyDelivered: true },
     ],
