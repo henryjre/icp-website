@@ -1035,9 +1035,8 @@ export function PrecastElementDetail() {
 
         {/* ── Section: Stage Records ────────────────────────────────────── */}
         <section ref={(el) => { sectionRefs.current.stages = el; }}>
-          <SectionHeading icon={ClipboardCheck} label="Stage Records" />
-          <p className="text-brand-muted text-sm mt-1 mb-4">Pre-delivery inspection, delivery receiving and installation.</p>
           <StagesSection
+            heading={<SectionHeading icon={ClipboardCheck} label="Stage Records" />}
             elementId={element.id}
             elementBatch={element.batch?.toString() ?? ""}
             fileBase={element.serialNumber || element.name}
