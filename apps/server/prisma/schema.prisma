@@ -33,7 +33,33 @@ enum ProjectStatus {
 
 enum ElementStatus {
   Casted
-  Delivered
+  Delivered // legacy, never written
+  Inspected
+  Received
+  Installed
+}
+
+enum StageType {
+  PRE_DELIVERY_INSPECTION
+  DELIVERY_RECEIVING
+  INSTALLATION
+}
+
+enum InspectionResult {
+  PASSED
+  FAILED
+}
+
+enum ReceivingResult {
+  PASSED
+  WITH_DAMAGE
+}
+
+enum CardinalDirection {
+  N
+  E
+  S
+  W
 }
 
 enum ActivityType {
@@ -50,6 +76,8 @@ enum DocumentCategory {
   PLAN
   PROJECT_GENERAL
   PROJECT_PLAN
+  INSPECTION_SHEET
+  DELIVERY_RECEIPT
 }
 
 enum DocumentScope {
@@ -87,6 +115,8 @@ model User {
   createdInvites      InviteCode[]         @relation("InviteCreatedBy")
   archivedInvites     InviteCode[]         @relation("InviteArchivedBy")
   inviteUses          InviteUse[]
+  createdStageRecords StageRecord[]        @relation("StageRecordCreator")
+  updatedStageRecords StageRecord[]        @relation("StageRecordUpdater")
 }
 
 model PasswordResetToken {
@@ -171,6 +201,7 @@ model Project {
   documents       Document[]
   progressUpdates ProgressUpdate[]
   activities      Activity[]
+  stageRecords    StageRecord[]
 }
 
 model Element {
@@ -193,6 +224,7 @@ model Element {
   documents       Document[]
   progressUpdates ProgressUpdate[]
   activities      Activity[]
+  stageRecords    StageRecord[]
 
   @@unique([projectId, batch, serialNumber])
   @@index([projectId])
@@ -253,6 +285,7 @@ model Document {
   project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   element    Element? @relation(fields: [elementId], references: [id], onDelete: Cascade)
   uploadedBy User     @relation("DocumentUploader", fields: [uploadedById], references: [id])
+  stageRecord StageRecord?
 
   @@index([scope])
   @@index([elementId])
@@ -277,4 +310,93 @@ model Activity {
   @@index([projectId])
   @@index([elementId])
   @@index([actorId])
+}
+
+model StageRecord {
+  id          String    @id @default(cuid())
+  elementId   String
+  projectId   String
+  stage       StageType
+  date        DateTime  @db.Date
+  personName  String?
+  documentId  String?   @unique
+  createdById String
+  updatedById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  element    Element          @relation(fields: [elementId], references: [id], onDelete: Cascade)
+  project    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document   Document?        @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  createdBy  User             @relation("StageRecordCreator", fields: [createdById], references: [id])
+  updatedBy  User             @relation("StageRecordUpdater", fields: [updatedById], references: [id])
+  inspection InspectionRow[]
+  receiving  ReceivingRow[]
+  install    InstallationRow[]
+  photos     StagePhoto[]
+
+  @@unique([elementId, stage])
+  @@index([projectId])
+}
+
+model InspectionRow {
+  id             String           @id @default(cuid())
+  stageRecordId  String
+  sortOrder      Int
+  batch          String
+  quantity       Int
+  result         InspectionResult
+  observedDamage String?
+  repairDate     DateTime?        @db.Date
+
+  stageRecord StageRecord @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)
+  photos      StagePhoto[]
+
+  @@index([stageRecordId])
+}
+
+model ReceivingRow {
+  id            String          @id @default(cuid())
+  stageRecordId String
+  sortOrder     Int
+  batch         String
+  quantity      Int
+  result        ReceivingResult
+  remarks       String?
+
+  stageRecord StageRecord @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)
+
+  @@index([stageRecordId])
+}
+
+model InstallationRow {
+  id               String            @id @default(cuid())
+  stageRecordId    String
+  sortOrder        Int
+  batch            String
+  catchBasinNumber String
+  direction        CardinalDirection
+  isEndPart        Boolean           @default(false)
+  remarks          String?
+
+  stageRecord StageRecord @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)
+
+  @@index([stageRecordId])
+}
+
+model StagePhoto {
+  id              String   @id @default(cuid())
+  s3Key           String   @unique
+  mimeType        String
+  sizeBytes       Int
+  name            String
+  createdAt       DateTime @default(now())
+  stageRecordId   String?
+  inspectionRowId String?
+
+  stageRecord   StageRecord?   @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)
+  inspectionRow InspectionRow? @relation(fields: [inspectionRowId], references: [id], onDelete: Cascade)
+
+  @@index([stageRecordId])
+  @@index([inspectionRowId])
 }
