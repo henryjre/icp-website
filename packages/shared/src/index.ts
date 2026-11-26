@@ -295,6 +295,7 @@ export interface StagePhotoDTO {
   name: string;
   mimeType: string;
   sizeBytes: number;
+  s3Key: string;
   url: string;
 }
 
@@ -330,6 +331,7 @@ export interface StageRecordDTO {
   date: string;
   personName: string | null;
   document: ProjectDocumentDTO | null;
+  pdf: UploadedStageFileDTO | null;
   photos: StagePhotoDTO[];
   rows: Array<InspectionRowDTO | ReceivingRowDTO | InstallationRowDTO>;
   updatedBy: string;

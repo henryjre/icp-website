@@ -1,21 +1,23 @@
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import type { ReceivingResult, ReceivingRowDTO, UploadedStageFileDTO } from "@icp/shared";
+import type { StagePhotoValue } from "./UploadFields";
 import type { StageFormProps } from "./StagesSection";
-import { Field, PdfField, PhotoField, StageFooter, fieldCls, todayISO, useStageActions } from "./UploadFields";
+import { Field, PdfField, PhotoField, ResultGroup, StageFooter, fieldCls, nextRowId, toPhotoValue, todayISO, useStageActions, useUploadBusy } from "./UploadFields";
 import { toast } from "../Toast";
 
-interface Row { batch: string; quantity: string; result: ReceivingResult; remarks: string }
+interface Row { uid: string; batch: string; quantity: string; result: ReceivingResult; remarks: string }
 
 export function ReceivingForm({ elementId, record, canEdit, canDelete, defaultBatch, onSaved }: StageFormProps) {
   const [date, setDate] = useState(record?.date.slice(0, 10) ?? todayISO());
   const [person, setPerson] = useState(record?.personName ?? "");
-  const [photos, setPhotos] = useState<UploadedStageFileDTO[]>([]);
-  const [pdf, setPdf] = useState<UploadedStageFileDTO | null>(null);
-  const blank = (): Row => ({ batch: defaultBatch, quantity: "", result: "PASSED", remarks: "" });
+  const [photos, setPhotos] = useState<StagePhotoValue[]>(record?.photos.map(toPhotoValue) ?? []);
+  const [pdf, setPdf] = useState<UploadedStageFileDTO | null>(record?.pdf ?? null);
+  const { uploading, onBusyChange } = useUploadBusy();
+  const blank = (): Row => ({ uid: nextRowId(), batch: defaultBatch, quantity: "", result: "PASSED", remarks: "" });
   const [rows, setRows] = useState<Row[]>(
     record
-      ? (record.rows as ReceivingRowDTO[]).map((r) => ({ batch: r.batch, quantity: String(r.quantity), result: r.result, remarks: r.remarks ?? "" }))
+      ? (record.rows as ReceivingRowDTO[]).map((r) => ({ uid: nextRowId(), batch: r.batch, quantity: String(r.quantity), result: r.result, remarks: r.remarks ?? "" }))
       : [blank()],
   );
   const { saving, save, remove } = useStageActions(elementId, "DELIVERY_RECEIVING", onSaved);
@@ -23,6 +25,7 @@ export function ReceivingForm({ elementId, record, canEdit, canDelete, defaultBa
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploading) return;
     if (!date || !person.trim()) return void toast.error("Delivery date and Received By are required.");
     for (const r of rows) {
       const qty = Number(r.quantity);
@@ -44,23 +47,23 @@ export function ReceivingForm({ elementId, record, canEdit, canDelete, defaultBa
           <Field label="Delivery Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} /></Field>
           <Field label="Received By"><input type="text" value={person} onChange={(e) => setPerson(e.target.value)} className={fieldCls} /></Field>
         </div>
-        <PhotoField label="Delivery Documentation Photos" elementId={elementId} value={photos} onChange={setPhotos} existing={record?.photos} canEdit={canEdit} />
+        <PhotoField label="Delivery Documentation Photos" elementId={elementId} value={photos} onChange={setPhotos} onBusyChange={onBusyChange} canEdit={canEdit} />
 
         <div className="space-y-3">
           <span className="block text-xs font-semibold text-brand-muted uppercase tracking-wide">Assessment</span>
           {rows.map((r, i) => (
-            <div key={i} className="rounded-xl border border-brand-border bg-white p-3">
+            <div key={r.uid} className="rounded-xl border border-brand-border bg-white p-3">
               <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_2fr_auto] sm:items-end">
                 <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
                 <Field label="Qty"><input type="number" min={1} value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className={fieldCls} /></Field>
-                <div className="flex min-h-11 items-center gap-4 text-sm">
+                <ResultGroup>
                   {(["PASSED", "WITH_DAMAGE"] as const).map((v) => (
                     <label key={v} className="inline-flex items-center gap-1.5">
-                      <input type="radio" name={`recv-result-${i}`} checked={r.result === v} onChange={() => setRow(i, { result: v })} />
+                      <input type="radio" name={`recv-result-${r.uid}`} checked={r.result === v} onChange={() => setRow(i, { result: v })} />
                       {v === "PASSED" ? "Passed" : "With Damage"}
                     </label>
                   ))}
-                </div>
+                </ResultGroup>
                 <Field label="Remarks"><input value={r.remarks} onChange={(e) => setRow(i, { remarks: e.target.value })} className={fieldCls} /></Field>
                 {canEdit && rows.length > 1 && (
                   <button type="button" aria-label="Remove batch" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-brand-muted hover:text-red-600 cursor-pointer">
@@ -77,9 +80,9 @@ export function ReceivingForm({ elementId, record, canEdit, canDelete, defaultBa
           )}
         </div>
 
-        <PdfField label="Delivery Receipt (PDF)" elementId={elementId} value={pdf} onChange={setPdf} existing={record?.document} canEdit={canEdit} />
+        <PdfField label="Delivery Receipt (PDF)" elementId={elementId} value={pdf} onChange={setPdf} onBusyChange={onBusyChange} existing={record?.document && record.pdf ? { id: record.document.id, s3Key: record.pdf.s3Key } : null} canEdit={canEdit} />
       </fieldset>
-      <StageFooter saving={saving} canEdit={canEdit} canDelete={canDelete} hasRecord={!!record} hasExistingFiles={!!record && (record.photos.length > 0 || !!record.document)} onDelete={remove} />
+      <StageFooter saving={saving} canEdit={canEdit} canDelete={canDelete} hasRecord={!!record} uploading={uploading} onDelete={remove} />
     </form>
   );
 }

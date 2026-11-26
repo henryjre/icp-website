@@ -26,7 +26,7 @@ const LABEL: Record<StageType, string> = {
   DELIVERY_RECEIVING: "Delivery Receiving",
   INSTALLATION: "Installation",
 };
-const TABS: SlidingSectionTab<Tab>[] = [
+const BASE_TABS: SlidingSectionTab<Tab>[] = [
   { key: "PRE_DELIVERY_INSPECTION", label: "Pre-Delivery Inspection", mobileLabel: "Inspection", icon: ClipboardCheck },
   { key: "DELIVERY_RECEIVING", label: "Delivery Receiving", mobileLabel: "Receiving", icon: Truck },
   { key: "INSTALLATION", label: "Installation", mobileLabel: "Install", icon: Wrench },
@@ -61,6 +61,12 @@ export function StagesSection({ elementId, elementBatch, canEdit, onStatusChange
     void load();
   };
 
+  const locked = (stage: StageType) => !!data && !data.records[stage] && !data.allowed[stage].canSave;
+  const previousOf = (stage: StageType) => LABEL[STAGE_ORDER[STAGE_ORDER.indexOf(stage) - 1]];
+  const tabs = BASE_TABS.map((t) =>
+    t.key !== "SUMMARY" && locked(t.key) ? { ...t, disabled: true, title: `Record ${previousOf(t.key)} first.` } : t,
+  );
+
   let body;
   if (error) body = <p className="text-sm text-red-600">{error}</p>;
   else if (!data) body = <p className="text-sm text-brand-muted">Loading...</p>;
@@ -69,8 +75,7 @@ export function StagesSection({ elementId, elementBatch, canEdit, onStatusChange
     const record = data.records[tab];
     const { canSave, canDelete } = data.allowed[tab];
     if (!record && !canSave) {
-      const previous = STAGE_ORDER[STAGE_ORDER.indexOf(tab) - 1];
-      body = <p className="text-sm text-brand-muted">Record {LABEL[previous]} first.</p>;
+      body = <p className="text-sm text-brand-muted">Record {previousOf(tab)} first.</p>;
     } else if (!record && !canEdit) {
       body = <p className="text-sm text-brand-muted">Not yet recorded.</p>;
     } else {
@@ -93,8 +98,15 @@ export function StagesSection({ elementId, elementBatch, canEdit, onStatusChange
     <div>
       <div className="rounded-2xl border border-brand-border/60 bg-white overflow-hidden">
         <div className="border-b border-brand-border/40">
-          <SlidingSectionTabs tabs={TABS} activeTab={tab} onTabChange={setTab} />
+          <SlidingSectionTabs tabs={tabs} activeTab={tab} onTabChange={setTab} />
         </div>
+        {tabs.some((t) => t.disabled) && (
+          <div className="border-b border-brand-border/40 px-4 py-2 text-xs text-brand-muted">
+            {tabs.filter((t) => t.disabled).map((t) => (
+              <p key={t.key}>{t.label}: {t.title}</p>
+            ))}
+          </div>
+        )}
         <div className="p-4 sm:p-6 min-w-0">{body}</div>
       </div>
     </div>

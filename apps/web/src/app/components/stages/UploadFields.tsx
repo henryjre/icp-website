@@ -20,6 +20,18 @@ export const fieldCls =
 export const labelCls = "block text-xs font-semibold text-brand-muted uppercase tracking-wide";
 export const MAX_PHOTOS = 10;
 
+export type StagePhotoValue = UploadedStageFileDTO & { url?: string };
+export const toPhotoValue = (p: StagePhotoDTO): StagePhotoValue => ({ s3Key: p.s3Key, name: p.name, mimeType: p.mimeType, sizeBytes: p.sizeBytes, url: p.url });
+
+let rowUid = 0;
+export const nextRowId = () => `row-${++rowUid}`;
+
+// Counts in-flight uploads so a form can block Save until they finish.
+export function useUploadBusy() {
+  const [pending, setPending] = useState(0);
+  return { uploading: pending > 0, onBusyChange: (busy: boolean) => setPending((n) => n + (busy ? 1 : -1)) };
+}
+
 export function errorMessage(err: unknown, fallback: string) {
   return err instanceof ApiClientError ? err.message : fallback;
 }
@@ -61,13 +73,13 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 interface PhotoFieldProps {
   label: string;
   elementId: string;
-  value: UploadedStageFileDTO[];
-  onChange: (files: UploadedStageFileDTO[]) => void;
-  existing?: StagePhotoDTO[];
+  value: StagePhotoValue[];
+  onChange: (files: StagePhotoValue[]) => void;
+  onBusyChange: (busy: boolean) => void;
   canEdit: boolean;
 }
 
-export function PhotoField({ label, elementId, value, onChange, existing = [], canEdit }: PhotoFieldProps) {
+export function PhotoField({ label, elementId, value, onChange, onBusyChange, canEdit }: PhotoFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
@@ -76,12 +88,14 @@ export function PhotoField({ label, elementId, value, onChange, existing = [], c
     const room = MAX_PHOTOS - value.length;
     if (files.length > room) toast.error(`Up to ${MAX_PHOTOS} photos allowed.`);
     setBusy(true);
-    const added: UploadedStageFileDTO[] = [];
+    onBusyChange(true);
+    const added: StagePhotoValue[] = [];
     for (const file of Array.from(files).slice(0, Math.max(room, 0))) {
       const uploaded = await uploadFile(elementId, file, "photo");
       if (uploaded) added.push(uploaded);
     }
     setBusy(false);
+    onBusyChange(false);
     if (added.length) onChange([...value, ...added]);
     if (inputRef.current) inputRef.current.value = "";
   };
@@ -90,12 +104,18 @@ export function PhotoField({ label, elementId, value, onChange, existing = [], c
     <div className="min-w-0">
       <span className={labelCls}>{label}</span>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        {existing.map((p) => (
-          <a key={p.id} href={p.url} target="_blank" rel="noopener noreferrer">
-            <img src={p.url} alt={p.name} className="h-14 w-14 rounded-lg object-cover border border-brand-border" />
-          </a>
-        ))}
-        {value.map((f) => (
+        {value.map((f) => f.url ? (
+          <span key={f.s3Key} className="relative">
+            <a href={f.url} target="_blank" rel="noopener noreferrer">
+              <img src={f.url} alt={f.name} className="h-14 w-14 rounded-lg object-cover border border-brand-border" />
+            </a>
+            {canEdit && (
+              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onChange(value.filter((x) => x !== f))} className="absolute -right-1.5 -top-1.5 rounded-full bg-white border border-brand-border p-0.5 cursor-pointer">
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </span>
+        ) : (
           <span key={f.s3Key} className="inline-flex max-w-full items-center gap-1 rounded-lg bg-brand-soft px-2.5 py-1.5 text-xs text-brand-primary">
             <span className="truncate max-w-[10rem]">{f.name}</span>
             {canEdit && (
@@ -105,13 +125,14 @@ export function PhotoField({ label, elementId, value, onChange, existing = [], c
             )}
           </span>
         ))}
-        {!existing.length && !value.length && !canEdit && <span className="text-sm text-brand-muted">None</span>}
+        {!value.length && !canEdit && <span className="text-sm text-brand-muted">None</span>}
         {canEdit && value.length < MAX_PHOTOS && (
           <>
             <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={(e) => void add(e.target.files)} />
             <button
               type="button"
               disabled={busy}
+              aria-label={`Upload ${label}`}
               onClick={() => inputRef.current?.click()}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-dashed border-brand-border px-3 text-sm font-medium text-brand-primary hover:bg-brand-soft cursor-pointer disabled:opacity-60"
             >
@@ -129,19 +150,23 @@ interface PdfFieldProps {
   elementId: string;
   value: UploadedStageFileDTO | null;
   onChange: (file: UploadedStageFileDTO | null) => void;
-  existing?: { id: string; name: string } | null;
+  onBusyChange: (busy: boolean) => void;
+  // The saved document, so an unchanged PDF can still be opened.
+  existing?: { id: string; s3Key: string } | null;
   canEdit: boolean;
 }
 
-export function PdfField({ label, elementId, value, onChange, existing, canEdit }: PdfFieldProps) {
+export function PdfField({ label, elementId, value, onChange, onBusyChange, existing, canEdit }: PdfFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
+    onBusyChange(true);
     const uploaded = await uploadFile(elementId, file, "pdf");
     setBusy(false);
+    onBusyChange(false);
     if (uploaded) onChange(uploaded);
     if (inputRef.current) inputRef.current.value = "";
   };
@@ -159,14 +184,14 @@ export function PdfField({ label, elementId, value, onChange, existing, canEdit 
     <div className="min-w-0">
       <span className={labelCls}>{label}</span>
       <div className="mt-1 flex flex-wrap items-center gap-2">
-        {existing && !value && (
-          <button type="button" onClick={() => void openExisting()} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-brand-primary underline cursor-pointer">
-            <FileText className="h-4 w-4" /> <span className="truncate max-w-[14rem]">{existing.name}</span>
-          </button>
-        )}
         {value && (
           <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-brand-soft px-2.5 py-1.5 text-xs text-brand-primary">
-            <FileText className="h-3.5 w-3.5 shrink-0" /> <span className="truncate max-w-[14rem]">{value.name}</span>
+            <FileText className="h-3.5 w-3.5 shrink-0" />
+            {existing?.s3Key === value.s3Key ? (
+              <button type="button" onClick={() => void openExisting()} className="truncate max-w-[14rem] underline cursor-pointer">{value.name}</button>
+            ) : (
+              <span className="truncate max-w-[14rem]">{value.name}</span>
+            )}
             {canEdit && (
               <button type="button" aria-label="Remove PDF" onClick={() => onChange(null)} className="cursor-pointer">
                 <Trash2 className="h-3 w-3" />
@@ -174,17 +199,18 @@ export function PdfField({ label, elementId, value, onChange, existing, canEdit 
             )}
           </span>
         )}
-        {!existing && !value && !canEdit && <span className="text-sm text-brand-muted">None</span>}
+        {!value && !canEdit && <span className="text-sm text-brand-muted">None</span>}
         {canEdit && (
           <>
             <input ref={inputRef} type="file" accept="application/pdf" hidden onChange={(e) => void pick(e.target.files?.[0])} />
             <button
               type="button"
               disabled={busy}
+              aria-label={`${value ? "Replace" : "Upload"} ${label}`}
               onClick={() => inputRef.current?.click()}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-dashed border-brand-border px-3 text-sm font-medium text-brand-primary hover:bg-brand-soft cursor-pointer disabled:opacity-60"
             >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} {value || existing ? "Replace" : "Upload"}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} {value ? "Replace" : "Upload"}
             </button>
           </>
         )}
@@ -198,26 +224,34 @@ export function StageFooter(props: {
   canEdit: boolean;
   canDelete: boolean;
   hasRecord: boolean;
-  hasExistingFiles: boolean;
+  uploading: boolean;
   onDelete: () => void;
 }) {
   if (!props.canEdit) return null;
   return (
     <div className="space-y-3">
-      {props.hasExistingFiles && (
-        <p className="text-xs text-amber-700">Saving replaces the attached photos and PDF. Upload them again to keep them.</p>
-      )}
+      {props.uploading && <p className="text-xs text-brand-muted">Uploading files...</p>}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         {props.hasRecord && props.canDelete && (
           <button type="button" disabled={props.saving} onClick={props.onDelete} className="min-h-11 rounded-xl border border-red-200 px-5 text-sm font-semibold text-red-600 hover:bg-red-50 cursor-pointer disabled:opacity-60">
             Delete record
           </button>
         )}
-        <button type="submit" disabled={props.saving} className="min-h-11 rounded-xl bg-brand-primary px-6 text-sm font-semibold text-white hover:opacity-90 cursor-pointer disabled:opacity-60">
+        <button type="submit" disabled={props.saving || props.uploading} className="min-h-11 rounded-xl bg-brand-primary px-6 text-sm font-semibold text-white hover:opacity-90 cursor-pointer disabled:opacity-60">
           {props.saving ? "Saving..." : "Save"}
         </button>
       </div>
     </div>
+  );
+}
+
+// Radio pair with an accessible group name.
+export function ResultGroup({ children }: { children: ReactNode }) {
+  return (
+    <fieldset className="flex min-h-11 items-center gap-4 text-sm">
+      <legend className="sr-only">Result</legend>
+      {children}
+    </fieldset>
   );
 }
 

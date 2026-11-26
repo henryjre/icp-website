@@ -3,17 +3,17 @@ import { Plus, X } from "lucide-react";
 import { formatInstallationLocation } from "@icp/shared";
 import type { CardinalDirection, InstallationRowDTO } from "@icp/shared";
 import type { StageFormProps } from "./StagesSection";
-import { Field, StageFooter, fieldCls, todayISO, useStageActions } from "./UploadFields";
+import { Field, StageFooter, fieldCls, nextRowId, todayISO, useStageActions } from "./UploadFields";
 import { toast } from "../Toast";
 
-interface Row { batch: string; catchBasinNumber: string; direction: CardinalDirection; isEndPart: boolean; remarks: string }
+interface Row { uid: string; batch: string; catchBasinNumber: string; direction: CardinalDirection; isEndPart: boolean; remarks: string }
 
 export function InstallationForm({ elementId, record, canEdit, canDelete, defaultBatch, onSaved }: StageFormProps) {
   const [date, setDate] = useState(record?.date.slice(0, 10) ?? todayISO());
-  const blank = (): Row => ({ batch: defaultBatch, catchBasinNumber: "", direction: "N", isEndPart: false, remarks: "" });
+  const blank = (): Row => ({ uid: nextRowId(), batch: defaultBatch, catchBasinNumber: "", direction: "N", isEndPart: false, remarks: "" });
   const [rows, setRows] = useState<Row[]>(
     record
-      ? (record.rows as InstallationRowDTO[]).map((r) => ({ batch: r.batch, catchBasinNumber: r.catchBasinNumber, direction: r.direction, isEndPart: r.isEndPart, remarks: r.remarks ?? "" }))
+      ? (record.rows as InstallationRowDTO[]).map((r) => ({ uid: nextRowId(), batch: r.batch, catchBasinNumber: r.catchBasinNumber, direction: r.direction, isEndPart: r.isEndPart, remarks: r.remarks ?? "" }))
       : [blank()],
   );
   const { saving, save, remove } = useStageActions(elementId, "INSTALLATION", onSaved);
@@ -46,7 +46,7 @@ export function InstallationForm({ elementId, record, canEdit, canDelete, defaul
         <div className="space-y-3">
           <span className="block text-xs font-semibold text-brand-muted uppercase tracking-wide">Installation Location</span>
           {rows.map((r, i) => (
-            <div key={i} className="rounded-xl border border-brand-border bg-white p-3">
+            <div key={r.uid} className="rounded-xl border border-brand-border bg-white p-3">
               <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr_auto_auto_2fr_auto] sm:items-end">
                 <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
                 <Field label="Catch Basin No."><input value={r.catchBasinNumber} onChange={(e) => setRow(i, { catchBasinNumber: e.target.value })} className={fieldCls} /></Field>
@@ -79,7 +79,7 @@ export function InstallationForm({ elementId, record, canEdit, canDelete, defaul
           )}
         </div>
       </fieldset>
-      <StageFooter saving={saving} canEdit={canEdit} canDelete={canDelete} hasRecord={!!record} hasExistingFiles={false} onDelete={remove} />
+      <StageFooter saving={saving} canEdit={canEdit} canDelete={canDelete} hasRecord={!!record} uploading={false} onDelete={remove} />
     </form>
   );
 }

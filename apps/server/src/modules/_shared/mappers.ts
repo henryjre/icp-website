@@ -215,6 +215,7 @@ export async function mapStageRecord(record: StageRecordFull): Promise<StageReco
     name: p.name,
     mimeType: p.mimeType,
     sizeBytes: p.sizeBytes,
+    s3Key: p.s3Key,
     url: await createPresignedDownloadUrl(p.s3Key),
   });
   const bySort = <T extends { sortOrder: number }>(items: T[]) => [...items].sort((a, b) => a.sortOrder - b.sortOrder);
@@ -255,6 +256,9 @@ export async function mapStageRecord(record: StageRecordFull): Promise<StageReco
     date: toDateOnly(record.date),
     personName: record.personName,
     document: record.document ? mapDocument(record.document) : null,
+    pdf: record.document
+      ? { s3Key: record.document.s3Key, name: record.document.name, mimeType: record.document.mimeType, sizeBytes: record.document.sizeBytes }
+      : null,
     photos: await Promise.all(byCreated(record.photos).map(photo)),
     rows,
     updatedBy: record.updatedBy.email,

@@ -10,6 +10,8 @@ export interface SlidingSectionTab<T extends string> {
   label: string;
   mobileLabel: string;
   icon: LucideIcon;
+  disabled?: boolean;
+  title?: string;
 }
 
 interface SlidingSectionTabsProps<T extends string> {
@@ -172,12 +174,15 @@ export function SlidingSectionTabs<T extends string>({
         {tabs.map((tab) => (
           <button
             key={`mobile-${tab.key}`}
+            data-disabled={tab.disabled || undefined}
             ref={(node) => { mobileTabRefs.current[tab.key] = node; }}
             type="button"
-            onClick={() => onTabChange(tab.key)}
+            onClick={() => !tab.disabled && onTabChange(tab.key)}
+            aria-disabled={tab.disabled || undefined}
+            title={tab.title}
             aria-current={activeTab === tab.key ? "page" : undefined}
             aria-label={`Go to ${tab.label}`}
-            className={`relative z-10 flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 py-1.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+            className={`relative z-10 flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1 py-1.5 text-[10px] font-semibold transition-colors cursor-pointer data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 ${
               activeTab === tab.key ? "text-brand-primary" : "text-brand-muted hover:text-brand-primary"
             }`}
           >
@@ -221,11 +226,14 @@ export function SlidingSectionTabs<T extends string>({
         {tabs.map((tab) => (
           <button
             key={`desktop-${tab.key}`}
+            data-disabled={tab.disabled || undefined}
             ref={(node) => { desktopTabRefs.current[tab.key] = node; }}
             type="button"
-            onClick={() => onTabChange(tab.key)}
+            onClick={() => !tab.disabled && onTabChange(tab.key)}
+            aria-disabled={tab.disabled || undefined}
+            title={tab.title}
             aria-current={activeTab === tab.key ? "page" : undefined}
-            className={`relative z-10 flex min-h-10 items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors duration-75 cursor-pointer ${
+            className={`relative z-10 flex min-h-10 items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors duration-75 cursor-pointer data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 ${
               activeTab === tab.key
                 ? `text-white ${shouldReduceMotion ? "delay-0" : "delay-[220ms]"}`
                 : "text-brand-muted delay-0 hover:bg-brand-soft hover:text-brand-primary"
