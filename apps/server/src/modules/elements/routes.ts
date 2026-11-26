@@ -43,7 +43,7 @@ elementsRouter.get(
       page: number;
       pageSize: number;
       batch?: number | "unassigned";
-      status?: "Casted" | "Delivered";
+      status?: "Casted" | "Delivered" | "Inspected" | "Received" | "Installed";
       search?: string;
     };
     const project = await prisma.project.findUnique({

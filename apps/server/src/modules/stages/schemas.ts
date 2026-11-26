@@ -1,0 +1,97 @@
+import { z } from "zod";
+import { HttpError } from "../../utils/httpError.js";
+
+const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
+
+export const stageParamSchema = z.object({
+  projectId: z.string().min(1),
+  elementId: z.string().min(1),
+  stage: z.enum(["PRE_DELIVERY_INSPECTION", "DELIVERY_RECEIVING", "INSTALLATION"]),
+});
+
+export const stageUploadUrlBodySchema = z.object({
+  fileName: z.string().min(1),
+  mimeType: z.string().min(1),
+  sizeBytes: z.number().int().positive().max(MAX_UPLOAD_SIZE_BYTES, "File must be 25 MB or smaller."),
+  kind: z.enum(["photo", "pdf"]),
+});
+
+const file = z.object({
+  key: z.string().min(1),
+  name: z.string().min(1),
+  mimeType: z.string().min(1),
+  sizeBytes: z.number().int().positive().max(MAX_UPLOAD_SIZE_BYTES),
+});
+const photo = file.refine((f) => f.mimeType.startsWith("image/"), "Photos must be images.");
+const photos = z.array(photo).max(10).default([]);
+const pdf = file.refine((f) => f.mimeType === "application/pdf", "Document must be a PDF.").nullable().default(null);
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const personName = z.string().trim().min(1).max(120);
+const batch = z.string().trim().min(1).max(30);
+const quantity = z.number().int().min(1).max(100000);
+const text = z.string().trim().max(1000);
+const rows = <T extends z.ZodTypeAny>(row: T) => z.array(row).min(1).max(50);
+
+export const inspectionBodySchema = z.object({
+  date,
+  personName,
+  rows: rows(
+    z
+      .object({
+        batch,
+        quantity,
+        result: z.enum(["PASSED", "FAILED"]),
+        observedDamage: text.optional(),
+        repairDate: date.optional(),
+        repairPhotos: photos,
+      })
+      .superRefine((row, ctx) => {
+        if (row.result === "FAILED" && !row.observedDamage) {
+          ctx.addIssue({ code: "custom", path: ["observedDamage"], message: "Describe the observed damage." });
+        }
+      })
+      .transform((row) =>
+        row.result === "PASSED"
+          ? { ...row, observedDamage: undefined, repairDate: undefined, repairPhotos: [] }
+          : row,
+      ),
+  ),
+  photos,
+  pdf,
+});
+
+export const receivingBodySchema = z.object({
+  date,
+  personName,
+  rows: rows(z.object({ batch, quantity, result: z.enum(["PASSED", "WITH_DAMAGE"]), remarks: text.optional() })),
+  photos,
+  pdf,
+});
+
+export const installationBodySchema = z.object({
+  date,
+  rows: rows(
+    z.object({
+      batch,
+      catchBasinNumber: z.string().trim().min(1).max(30),
+      direction: z.enum(["N", "E", "S", "W"]),
+      isEndPart: z.boolean(),
+      remarks: text.optional(),
+    }),
+  ),
+  photos,
+  pdf,
+});
+
+export const stageBodySchemas: Record<z.infer<typeof stageParamSchema>["stage"], z.ZodTypeAny> = {
+  PRE_DELIVERY_INSPECTION: inspectionBodySchema,
+  DELIVERY_RECEIVING: receivingBodySchema,
+  INSTALLATION: installationBodySchema,
+};
+
+export function assertKeysUnderPrefix(keys: string[], prefix: string): void {
+  if (keys.some((key) => !key.startsWith(prefix))) {
+    throw new HttpError(400, "Upload does not belong to this element.");
+  }
+}

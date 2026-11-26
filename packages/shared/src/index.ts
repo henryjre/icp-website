@@ -5,7 +5,11 @@ export type DocumentScope = "PROJECT" | "ELEMENT";
 
 export type ProjectStatus = "Completed" | "Ongoing";
 
-export type ElementStatus = "Casted" | "Delivered";
+export type ElementStatus = "Casted" | "Inspected" | "Received" | "Installed";
+export type StageType = "PRE_DELIVERY_INSPECTION" | "DELIVERY_RECEIVING" | "INSTALLATION";
+export type InspectionResult = "PASSED" | "FAILED";
+export type ReceivingResult = "PASSED" | "WITH_DAMAGE";
+export type CardinalDirection = "N" | "E" | "S" | "W";
 
 export type ActivityType =
   | "created"
@@ -282,4 +286,102 @@ export interface CreateProgressUpdateRequestDTO {
     sizeBytes: number;
     s3Key: string;
   }[];
+}
+
+export interface StagePhotoDTO {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+}
+
+export interface InspectionRowDTO {
+  id: string;
+  batch: string;
+  quantity: number;
+  result: InspectionResult;
+  observedDamage: string | null;
+  repairDate: string | null;
+  repairPhotos: StagePhotoDTO[];
+}
+
+export interface ReceivingRowDTO {
+  id: string;
+  batch: string;
+  quantity: number;
+  result: ReceivingResult;
+  remarks: string | null;
+}
+
+export interface InstallationRowDTO {
+  id: string;
+  batch: string;
+  catchBasinNumber: string;
+  direction: CardinalDirection;
+  isEndPart: boolean;
+  remarks: string | null;
+}
+
+export interface StageRecordDTO {
+  stage: StageType;
+  date: string;
+  personName: string | null;
+  document: ProjectDocumentDTO | null;
+  photos: StagePhotoDTO[];
+  rows: Array<InspectionRowDTO | ReceivingRowDTO | InstallationRowDTO>;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface ElementStagesDTO {
+  records: Partial<Record<StageType, StageRecordDTO>>;
+  allowed: Record<StageType, { canSave: boolean; canDelete: boolean }>;
+}
+
+export interface UploadedStageFileDTO {
+  key: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface SaveInspectionRequestDTO {
+  date: string;
+  personName: string;
+  rows: Array<{
+    batch: string;
+    quantity: number;
+    result: InspectionResult;
+    observedDamage?: string;
+    repairDate?: string;
+    repairPhotos: UploadedStageFileDTO[];
+  }>;
+  photos: UploadedStageFileDTO[];
+  pdf: UploadedStageFileDTO | null;
+}
+
+export interface SaveReceivingRequestDTO {
+  date: string;
+  personName: string;
+  rows: Array<{ batch: string; quantity: number; result: ReceivingResult; remarks?: string }>;
+  photos: UploadedStageFileDTO[];
+  pdf: UploadedStageFileDTO | null;
+}
+
+export interface SaveInstallationRequestDTO {
+  date: string;
+  rows: Array<{
+    batch: string;
+    catchBasinNumber: string;
+    direction: CardinalDirection;
+    isEndPart: boolean;
+    remarks?: string;
+  }>;
+  photos: UploadedStageFileDTO[];
+  pdf: UploadedStageFileDTO | null;
+}
+
+export function formatInstallationLocation(catchBasinNumber: string, isEndPart: boolean): string {
+  return isEndPart ? `${catchBasinNumber}E` : catchBasinNumber;
 }

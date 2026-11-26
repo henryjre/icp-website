@@ -107,7 +107,7 @@ export function mapElementListItem(element: ElementRecord, projectName: string) 
     serialNumber: element.serialNumber,
     name: element.name,
     location: element.location,
-    status: element.status,
+    status: element.status === "Delivered" ? "Received" : element.status,
     castingDate: toDateOnly(element.castingDate),
     createdBy: element.createdBy.email,
     createdDate: toDateOnly(element.createdAt),
