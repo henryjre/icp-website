@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
 import type { ReceivingResult, ReceivingRowDTO, UploadedStageFileDTO } from "@icp/shared";
 import type { StagePhotoValue } from "./UploadFields";
 import type { StageFormProps } from "./StagesSection";
-import { Field, PdfField, PhotoField, ResultGroup, StageFooter, fieldCls, nextRowId, toPhotoValue, todayISO, useStageActions, useUploadBusy } from "./UploadFields";
+import { AddRowButton, Field, FormGroup, PdfField, PhotoField, RemoveRowButton, ResultToggle, RowCard, SavedMeta, StageFooter, fieldCls, nextRowId, toPhotoValue, todayISO, useStageActions, useUploadBusy } from "./UploadFields";
 import { toast } from "../Toast";
 
 interface Row { uid: string; batch: string; quantity: string; result: ReceivingResult; remarks: string }
@@ -41,46 +40,42 @@ export function ReceivingForm({ elementId, record, canEdit, canDelete, defaultBa
   };
 
   return (
-    <form onSubmit={submit} className="space-y-5">
-      <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Delivery Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} /></Field>
-          <Field label="Received By"><input type="text" value={person} onChange={(e) => setPerson(e.target.value)} className={fieldCls} /></Field>
-        </div>
-        <PhotoField label="Delivery Documentation Photos" elementId={elementId} value={photos} onChange={setPhotos} onBusyChange={onBusyChange} canEdit={canEdit} />
+    <form onSubmit={submit} className="space-y-6">
+      <SavedMeta record={record} />
+      <fieldset disabled={!canEdit} className="space-y-6 min-w-0">
+        <FormGroup title="Details">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Delivery Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} /></Field>
+            <Field label="Received By"><input type="text" value={person} onChange={(e) => setPerson(e.target.value)} className={fieldCls} /></Field>
+          </div>
+          <PhotoField label="Delivery Documentation Photos" elementId={elementId} value={photos} onChange={setPhotos} onBusyChange={onBusyChange} canEdit={canEdit} />
+        </FormGroup>
 
-        <div className="space-y-3">
-          <span className="block text-xs font-semibold text-brand-muted uppercase tracking-wide">Assessment</span>
-          {rows.map((r, i) => (
-            <div key={r.uid} className="rounded-xl border border-brand-border bg-white p-3">
-              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_2fr_auto] sm:items-end">
-                <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
-                <Field label="Qty"><input type="number" min={1} value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className={fieldCls} /></Field>
-                <ResultGroup>
-                  {(["PASSED", "WITH_DAMAGE"] as const).map((v) => (
-                    <label key={v} className="inline-flex items-center gap-1.5">
-                      <input type="radio" name={`recv-result-${r.uid}`} checked={r.result === v} onChange={() => setRow(i, { result: v })} />
-                      {v === "PASSED" ? "Passed" : "With Damage"}
-                    </label>
-                  ))}
-                </ResultGroup>
+        <FormGroup title="Assessment" hint={canEdit ? "One row per delivered batch." : undefined}>
+          <div className="space-y-3">
+            {rows.map((r, i) => (
+              <RowCard key={r.uid} tone={r.result === "WITH_DAMAGE" ? "warn" : undefined}>
+                <div className="grid grid-cols-[minmax(0,1fr)_6rem] items-end gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_auto_auto]">
+                  <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
+                  <Field label="Qty"><input type="number" min={1} value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className={`${fieldCls} tabular-nums`} /></Field>
+                  <ResultToggle
+                    name={`recv-result-${r.uid}`}
+                    value={r.result}
+                    onChange={(v: ReceivingResult) => setRow(i, { result: v })}
+                    options={[{ value: "PASSED", label: "Passed", tone: "pass" }, { value: "WITH_DAMAGE", label: "With Damage", tone: "warn" }]}
+                  />
+                  {canEdit && rows.length > 1 ? <RemoveRowButton onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} /> : <span className="hidden sm:block" />}
+                </div>
                 <Field label="Remarks"><input value={r.remarks} onChange={(e) => setRow(i, { remarks: e.target.value })} className={fieldCls} /></Field>
-                {canEdit && rows.length > 1 && (
-                  <button type="button" aria-label="Remove batch" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-brand-muted hover:text-red-600 cursor-pointer">
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-          {canEdit && (
-            <button type="button" onClick={() => setRows((rs) => [...rs, blank()])} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-brand-primary cursor-pointer">
-              <Plus className="h-4 w-4" /> Add batch
-            </button>
-          )}
-        </div>
+              </RowCard>
+            ))}
+            {canEdit && <AddRowButton onClick={() => setRows((rs) => [...rs, blank()])} />}
+          </div>
+        </FormGroup>
 
-        <PdfField label="Delivery Receipt (PDF)" elementId={elementId} value={pdf} onChange={setPdf} onBusyChange={onBusyChange} existing={record?.document && record.pdf ? { id: record.document.id, s3Key: record.pdf.s3Key } : null} canEdit={canEdit} />
+        <FormGroup title="Attachment">
+          <PdfField label="Delivery Receipt (PDF)" elementId={elementId} value={pdf} onChange={setPdf} onBusyChange={onBusyChange} existing={record?.document && record.pdf ? { id: record.document.id, s3Key: record.pdf.s3Key } : null} canEdit={canEdit} />
+        </FormGroup>
       </fieldset>
       <StageFooter saving={saving} canEdit={canEdit} canDelete={canDelete} hasRecord={!!record} uploading={uploading} onDelete={remove} />
     </form>

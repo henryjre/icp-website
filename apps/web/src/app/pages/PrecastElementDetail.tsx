@@ -23,6 +23,7 @@ import {
   Upload,
   Camera,
   Send,
+  ClipboardCheck,
 } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { QRCodeDisplay } from "../components/QRCodeDisplay";
@@ -70,7 +71,7 @@ const activityIcons: Record<string, { color: string; dot: string }> = {
 
 // ─── Tab types ───────────────────────────────────────────────────────────────
 
-type Tab = "details" | "progress" | "testResults" | "planDocs" | "activity";
+type Tab = "details" | "stages" | "progress" | "testResults" | "planDocs" | "activity";
 
 const COLLAPSED_PROGRESS_COUNT = 3;
 const MAX_PROGRESS_TIMELINE_ITEMS = 5;
@@ -316,7 +317,7 @@ export function PrecastElementDetail() {
   const [progressLineMetrics, setProgressLineMetrics] = useState({ left: 0, top: 0, height: 0 });
   const [progressLineFollowingToggle, setProgressLineFollowingToggle] = useState(false);
   const sectionRefs = useRef<Record<Tab, HTMLElement | null>>({
-    details: null, progress: null, testResults: null, planDocs: null, activity: null,
+    details: null, stages: null, progress: null, testResults: null, planDocs: null, activity: null,
   });
   const isManualScrollingRef = useRef(false);
 
@@ -418,6 +419,7 @@ export function PrecastElementDetail() {
 
   const tabs: { key: Tab; label: string; mobileLabel: string; icon: typeof FileText }[] = [
     { key: "details",     label: "Details",        mobileLabel: "Details",  icon: FileText },
+    { key: "stages",      label: "Stage Records",  mobileLabel: "Stages",   icon: ClipboardCheck },
     { key: "progress",    label: "Progress",       mobileLabel: "Progress", icon: Camera },
     { key: "testResults", label: "Test Results",   mobileLabel: "Tests",    icon: FileText },
     { key: "planDocs",    label: "Plan Documents", mobileLabel: "Plans",    icon: Layers },
@@ -1032,8 +1034,8 @@ export function PrecastElementDetail() {
         </section>
 
         {/* ── Section: Stage Records ────────────────────────────────────── */}
-        <section>
-          <SectionHeading icon={Layers} label="Stage Records" />
+        <section ref={(el) => { sectionRefs.current.stages = el; }}>
+          <SectionHeading icon={ClipboardCheck} label="Stage Records" />
           <p className="text-brand-muted text-sm mt-1 mb-4">Pre-delivery inspection, delivery receiving and installation.</p>
           <StagesSection
             elementId={element.id}

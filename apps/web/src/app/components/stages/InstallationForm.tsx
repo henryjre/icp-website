@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
 import { formatInstallationLocation } from "@icp/shared";
 import type { CardinalDirection, InstallationRowDTO } from "@icp/shared";
 import type { StageFormProps } from "./StagesSection";
-import { Field, StageFooter, fieldCls, nextRowId, todayISO, useStageActions } from "./UploadFields";
+import { AddRowButton, Field, FormGroup, RemoveRowButton, RowCard, SavedMeta, StageFooter, fieldCls, nextRowId, todayISO, useStageActions } from "./UploadFields";
 import { toast } from "../Toast";
 
 interface Row { uid: string; batch: string; catchBasinNumber: string; direction: CardinalDirection; isEndPart: boolean; remarks: string }
@@ -36,46 +35,47 @@ export function InstallationForm({ elementId, record, canEdit, canDelete, defaul
   };
 
   return (
-    <form onSubmit={submit} className="space-y-5">
-      <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
-        <div className="sm:max-w-xs">
-          <Field label="Installation Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} /></Field>
-        </div>
-        <div className="space-y-3">
-          <span className="block text-xs font-semibold text-brand-muted uppercase tracking-wide">Installation Location</span>
-          {rows.map((r, i) => (
-            <div key={r.uid} className="rounded-xl border border-brand-border bg-white p-3">
-              <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr_auto_auto_2fr_auto] sm:items-end">
-                <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
-                <Field label="Catch Basin No."><input value={r.catchBasinNumber} onChange={(e) => setRow(i, { catchBasinNumber: e.target.value })} className={fieldCls} /></Field>
-                <Field label="Direction">
-                  <select value={r.direction} onChange={(e) => setRow(i, { direction: e.target.value as CardinalDirection })} className={fieldCls}>
-                    {(["N", "E", "S", "W"] as const).map((d) => <option key={d}>{d}</option>)}
-                  </select>
-                </Field>
-                <div className="flex min-h-11 items-center gap-3 text-sm">
-                  <label className="inline-flex items-center gap-1.5">
-                    <input type="checkbox" checked={r.isEndPart} onChange={(e) => setRow(i, { isEndPart: e.target.checked })} /> End part
-                  </label>
-                  <span className="rounded-lg bg-brand-soft px-2 py-1 text-xs font-semibold text-brand-primary">
-                    {r.catchBasinNumber.trim() ? formatInstallationLocation(r.catchBasinNumber.trim(), r.isEndPart) : "-"}
-                  </span>
-                </div>
-                <Field label="Remarks"><input value={r.remarks} onChange={(e) => setRow(i, { remarks: e.target.value })} className={fieldCls} /></Field>
-                {canEdit && rows.length > 1 && (
-                  <button type="button" aria-label="Remove batch" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-brand-muted hover:text-red-600 cursor-pointer">
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-          {canEdit && (
-            <button type="button" onClick={() => setRows((rs) => [...rs, blank()])} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-brand-primary cursor-pointer">
-              <Plus className="h-4 w-4" /> Add batch
-            </button>
-          )}
-        </div>
+    <form onSubmit={submit} className="space-y-6">
+      <SavedMeta record={record} />
+      <fieldset disabled={!canEdit} className="space-y-6 min-w-0">
+        <FormGroup title="Details">
+          <div className="sm:max-w-xs">
+            <Field label="Installation Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} /></Field>
+          </div>
+        </FormGroup>
+        <FormGroup title="Installation Location" hint={canEdit ? "One row per batch. End parts get an E after the catch basin number." : undefined}>
+          <div className="space-y-3">
+            {rows.map((r, i) => {
+              const cb = r.catchBasinNumber.trim();
+              return (
+                <RowCard key={r.uid}>
+                  <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_7rem_auto]">
+                    <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
+                    <Field label="Catch Basin No."><input value={r.catchBasinNumber} onChange={(e) => setRow(i, { catchBasinNumber: e.target.value })} className={fieldCls} /></Field>
+                    <Field label="Direction">
+                      <select value={r.direction} onChange={(e) => setRow(i, { direction: e.target.value as CardinalDirection })} className={fieldCls}>
+                        {(["N", "E", "S", "W"] as const).map((d) => <option key={d}>{d}</option>)}
+                      </select>
+                    </Field>
+                    {canEdit && rows.length > 1 ? <RemoveRowButton onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} /> : <span className="hidden sm:block" />}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:items-end">
+                    <div className="flex min-h-11 items-center gap-3">
+                      <label className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-brand-primary cursor-pointer">
+                        <input type="checkbox" checked={r.isEndPart} onChange={(e) => setRow(i, { isEndPart: e.target.checked })} className="h-4 w-4 accent-brand-primary" /> End part
+                      </label>
+                      <span className="text-xs text-brand-muted">
+                        Location <span className="ml-1 rounded-md bg-brand-soft px-2 py-1 font-semibold tabular-nums text-brand-primary">{cb ? formatInstallationLocation(cb, r.isEndPart) : "—"}</span>
+                      </span>
+                    </div>
+                    <Field label="Remarks"><input value={r.remarks} onChange={(e) => setRow(i, { remarks: e.target.value })} className={fieldCls} /></Field>
+                  </div>
+                </RowCard>
+              );
+            })}
+            {canEdit && <AddRowButton onClick={() => setRows((rs) => [...rs, blank()])} />}
+          </div>
+        </FormGroup>
       </fieldset>
       <StageFooter saving={saving} canEdit={canEdit} canDelete={canDelete} hasRecord={!!record} uploading={false} onDelete={remove} />
     </form>

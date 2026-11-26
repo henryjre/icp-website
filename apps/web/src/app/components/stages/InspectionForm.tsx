@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
 import type { InspectionResult, InspectionRowDTO, UploadedStageFileDTO } from "@icp/shared";
 import type { StagePhotoValue } from "./UploadFields";
 import type { StageFormProps } from "./StagesSection";
-import { Field, PdfField, PhotoField, ResultGroup, StageFooter, fieldCls, nextRowId, toPhotoValue, todayISO, useStageActions, useUploadBusy } from "./UploadFields";
+import { AddRowButton, Field, FormGroup, PdfField, PhotoField, RemoveRowButton, ResultToggle, RowCard, SavedMeta, StageFooter, fieldCls, nextRowId, toPhotoValue, todayISO, useStageActions, useUploadBusy } from "./UploadFields";
 import { toast } from "../Toast";
 
 interface Row {
@@ -65,54 +64,50 @@ export function InspectionForm({ elementId, record, canEdit, canDelete, defaultB
   };
 
   return (
-    <form onSubmit={submit} className="space-y-5">
-      <fieldset disabled={!canEdit} className="space-y-5 min-w-0">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Inspection Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} /></Field>
-          <Field label="Inspected By"><input type="text" value={person} onChange={(e) => setPerson(e.target.value)} className={fieldCls} /></Field>
-        </div>
-        <PhotoField label="Post-Fabrication Photos" elementId={elementId} value={photos} onChange={setPhotos} onBusyChange={onBusyChange} canEdit={canEdit} />
+    <form onSubmit={submit} className="space-y-6">
+      <SavedMeta record={record} />
+      <fieldset disabled={!canEdit} className="space-y-6 min-w-0">
+        <FormGroup title="Details">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Inspection Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={fieldCls} /></Field>
+            <Field label="Inspected By"><input type="text" value={person} onChange={(e) => setPerson(e.target.value)} className={fieldCls} /></Field>
+          </div>
+          <PhotoField label="Post-Fabrication Photos" elementId={elementId} value={photos} onChange={setPhotos} onBusyChange={onBusyChange} canEdit={canEdit} />
+        </FormGroup>
 
-        <div className="space-y-3">
-          <span className="block text-xs font-semibold text-brand-muted uppercase tracking-wide">Assessment</span>
-          {rows.map((r, i) => (
-            <div key={r.uid} className="rounded-xl border border-brand-border bg-white p-3 space-y-3">
-              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
-                <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
-                <Field label="Qty"><input type="number" min={1} value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className={fieldCls} /></Field>
-                <ResultGroup>
-                  {(["PASSED", "FAILED"] as const).map((v) => (
-                    <label key={v} className="inline-flex items-center gap-1.5">
-                      <input type="radio" name={`insp-result-${r.uid}`} checked={r.result === v} onChange={() => setRow(i, { result: v })} />
-                      {v === "PASSED" ? "Passed" : "Failed"}
-                    </label>
-                  ))}
-                </ResultGroup>
-                {canEdit && rows.length > 1 && (
-                  <button type="button" aria-label="Remove batch" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-brand-muted hover:text-red-600 cursor-pointer">
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-              {r.result === "FAILED" && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Observed Damage"><input value={r.observedDamage} onChange={(e) => setRow(i, { observedDamage: e.target.value })} className={fieldCls} /></Field>
-                  <Field label="Repair Date"><input type="date" value={r.repairDate} onChange={(e) => setRow(i, { repairDate: e.target.value })} className={fieldCls} /></Field>
-                  <div className="sm:col-span-2">
-                    <PhotoField label="Post-Repair Photos" elementId={elementId} value={r.repairPhotos} onChange={(f) => setRow(i, { repairPhotos: f })} onBusyChange={onBusyChange} canEdit={canEdit} />
-                  </div>
+        <FormGroup title="Assessment" hint={canEdit ? "One row per inspected batch. Failed batches need the damage and repair details." : undefined}>
+          <div className="space-y-3">
+            {rows.map((r, i) => (
+              <RowCard key={r.uid} tone={r.result === "FAILED" ? "fail" : undefined}>
+                <div className="grid grid-cols-[minmax(0,1fr)_6rem] items-end gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_auto_auto]">
+                  <Field label="Batch"><input value={r.batch} onChange={(e) => setRow(i, { batch: e.target.value })} className={fieldCls} /></Field>
+                  <Field label="Qty"><input type="number" min={1} value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className={`${fieldCls} tabular-nums`} /></Field>
+                  <ResultToggle
+                    name={`insp-result-${r.uid}`}
+                    value={r.result}
+                    onChange={(v: InspectionResult) => setRow(i, { result: v })}
+                    options={[{ value: "PASSED", label: "Passed", tone: "pass" }, { value: "FAILED", label: "Failed", tone: "fail" }]}
+                  />
+                  {canEdit && rows.length > 1 ? <RemoveRowButton onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} /> : <span className="hidden sm:block" />}
                 </div>
-              )}
-            </div>
-          ))}
-          {canEdit && (
-            <button type="button" onClick={() => setRows((rs) => [...rs, blank()])} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-brand-primary cursor-pointer">
-              <Plus className="h-4 w-4" /> Add batch
-            </button>
-          )}
-        </div>
+                {r.result === "FAILED" && (
+                  <div className="grid gap-3 border-t border-red-200/70 pt-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                    <Field label="Observed Damage"><input value={r.observedDamage} onChange={(e) => setRow(i, { observedDamage: e.target.value })} className={fieldCls} /></Field>
+                    <Field label="Repair Date"><input type="date" value={r.repairDate} onChange={(e) => setRow(i, { repairDate: e.target.value })} className={fieldCls} /></Field>
+                    <div className="sm:col-span-2">
+                      <PhotoField label="Post-Repair Photos" elementId={elementId} value={r.repairPhotos} onChange={(f) => setRow(i, { repairPhotos: f })} onBusyChange={onBusyChange} canEdit={canEdit} />
+                    </div>
+                  </div>
+                )}
+              </RowCard>
+            ))}
+            {canEdit && <AddRowButton onClick={() => setRows((rs) => [...rs, blank()])} />}
+          </div>
+        </FormGroup>
 
-        <PdfField label="RIN / Inspection Sheet (PDF)" elementId={elementId} value={pdf} onChange={setPdf} onBusyChange={onBusyChange} existing={record?.document && record.pdf ? { id: record.document.id, s3Key: record.pdf.s3Key } : null} canEdit={canEdit} />
+        <FormGroup title="Attachment">
+          <PdfField label="RIN / Inspection Sheet (PDF)" elementId={elementId} value={pdf} onChange={setPdf} onBusyChange={onBusyChange} existing={record?.document && record.pdf ? { id: record.document.id, s3Key: record.pdf.s3Key } : null} canEdit={canEdit} />
+        </FormGroup>
       </fieldset>
       <StageFooter saving={saving} canEdit={canEdit} canDelete={canDelete} hasRecord={!!record} uploading={uploading} onDelete={remove} />
     </form>

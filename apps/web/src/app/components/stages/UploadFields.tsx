@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { FileText, Loader2, Plus, Trash2, X } from "lucide-react";
+import { CheckCircle2, FileText, Loader2, Plus, Trash2, X } from "lucide-react";
 import type {
   ElementStatus,
   SaveInspectionRequestDTO,
@@ -15,9 +15,94 @@ import { MAX_DOCUMENT_UPLOAD_SIZE_BYTES } from "../../lib/documents";
 import { getUploadErrorMessage, uploadToPresignedUrl } from "../../lib/uploads";
 import { toast } from "../Toast";
 
+// Disabled = read-only view (client role): render as a plain value, not a greyed-out input.
 export const fieldCls =
-  "mt-1 min-h-11 w-full border border-brand-border rounded-xl px-4 py-2.5 text-sm bg-[#f5f7fc] focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 transition disabled:opacity-70";
+  "mt-1 min-h-11 w-full border border-brand-border rounded-xl px-4 py-2.5 text-sm text-brand-primary bg-[#f5f7fc] focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 transition disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:px-0 disabled:font-medium";
 export const labelCls = "block text-xs font-semibold text-brand-muted uppercase tracking-wide";
+
+export function FormGroup({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4 border-t border-brand-border/40 pt-6 first:border-t-0 first:pt-0">
+      <div>
+        <h4 className="text-sm font-semibold text-brand-primary">{title}</h4>
+        {hint && <p className="mt-0.5 text-xs text-brand-muted">{hint}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+type Tone = "pass" | "fail" | "warn";
+const TONE: Record<Tone, string> = {
+  pass: "peer-checked:bg-emerald-50 peer-checked:text-emerald-700 peer-checked:ring-emerald-200",
+  fail: "peer-checked:bg-red-50 peer-checked:text-red-700 peer-checked:ring-red-200",
+  warn: "peer-checked:bg-amber-50 peer-checked:text-amber-800 peer-checked:ring-amber-200",
+};
+
+// Segmented Passed/Failed switch built on native radios, so keyboard and screen readers work as usual.
+export function ResultToggle<T extends string>(props: {
+  name: string;
+  value: T;
+  options: { value: T; label: string; tone: Tone }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className="min-w-0">
+      <legend className={labelCls}>Result</legend>
+      <div className="mt-1 inline-flex rounded-xl border border-brand-border bg-[#f5f7fc] p-1">
+        {props.options.map((o) => (
+          <label key={o.value} className="relative">
+            <input
+              type="radio"
+              name={props.name}
+              checked={props.value === o.value}
+              onChange={() => props.onChange(o.value)}
+              className="peer sr-only"
+            />
+            <span
+              className={`flex min-h-9 items-center whitespace-nowrap rounded-lg px-3.5 text-sm font-medium text-brand-muted ring-1 ring-transparent transition-colors cursor-pointer hover:text-brand-primary peer-checked:font-semibold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-primary peer-disabled:cursor-default ${TONE[o.tone]}`}
+            >
+              {o.label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function RowCard({ tone, children }: { tone?: "fail" | "warn"; children: ReactNode }) {
+  const toneCls = tone === "fail" ? "border-red-200 bg-red-50/40" : tone === "warn" ? "border-amber-200 bg-amber-50/40" : "border-brand-border/70 bg-white";
+  return <div className={`rounded-xl border p-3 sm:p-4 space-y-3 transition-colors ${toneCls}`}>{children}</div>;
+}
+
+export function RemoveRowButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" aria-label="Remove batch" onClick={onClick} className="flex min-h-11 min-w-11 items-center justify-center justify-self-end rounded-xl text-brand-muted hover:bg-red-50 hover:text-red-600 cursor-pointer">
+      <X className="h-4 w-4" />
+    </button>
+  );
+}
+
+export function AddRowButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 -ml-3 text-sm font-semibold text-brand-primary hover:bg-brand-soft cursor-pointer">
+      <Plus className="h-4 w-4" /> Add batch
+    </button>
+  );
+}
+
+const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+
+export function SavedMeta({ record }: { record?: { updatedAt: string; updatedBy: string } }) {
+  if (!record) return null;
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-brand-muted">
+      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+      <span>Last saved {fmtDate(record.updatedAt)} by <span className="font-medium text-brand-primary">{record.updatedBy}</span></span>
+    </p>
+  );
+}
 export const MAX_PHOTOS = 10;
 
 export type StagePhotoValue = UploadedStageFileDTO & { url?: string };
@@ -229,8 +314,8 @@ export function StageFooter(props: {
 }) {
   if (!props.canEdit) return null;
   return (
-    <div className="space-y-3">
-      {props.uploading && <p className="text-xs text-brand-muted">Uploading files...</p>}
+    <div className="flex flex-col gap-3 border-t border-brand-border/40 pt-5 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-xs text-brand-muted" aria-live="polite">{props.uploading ? "Uploading files. Save is available once they finish." : ""}</p>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         {props.hasRecord && props.canDelete && (
           <button type="button" disabled={props.saving} onClick={props.onDelete} className="min-h-11 rounded-xl border border-red-200 px-5 text-sm font-semibold text-red-600 hover:bg-red-50 cursor-pointer disabled:opacity-60">
@@ -242,16 +327,6 @@ export function StageFooter(props: {
         </button>
       </div>
     </div>
-  );
-}
-
-// Radio pair with an accessible group name.
-export function ResultGroup({ children }: { children: ReactNode }) {
-  return (
-    <fieldset className="flex min-h-11 items-center gap-4 text-sm">
-      <legend className="sr-only">Result</legend>
-      {children}
-    </fieldset>
   );
 }
 
