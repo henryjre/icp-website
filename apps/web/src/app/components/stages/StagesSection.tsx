@@ -130,10 +130,12 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
       win.style.height = `${slide.offsetHeight}px`;
       const step = band.querySelector<HTMLElement>('[aria-current="step"]');
       if (!step) return;
+      // The highlight fills the whole selected tab, down to the band's bottom edge.
       const o = band.getBoundingClientRect(), r = step.getBoundingClientRect();
-      const inset = r.width < 160 ? r.width * 0.18 : 12;
-      ind.style.transform = `translateX(${r.left - o.left + inset}px)`;
-      ind.style.width = `${r.width - inset * 2}px`;
+      ind.style.transform = `translateX(${r.left - o.left}px)`;
+      ind.style.width = `${r.width}px`;
+      ind.style.top = `${r.top - o.top}px`;
+      ind.style.height = `${o.bottom - r.top}px`;
     };
     // No glide on first paint.
     if (!placed.current) ind.style.transition = "none";
@@ -183,7 +185,7 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
             onClick={() => setSel(key)}
             className={`relative grid flex-1 content-start justify-items-center gap-1.5 rounded-t-xl px-1 py-3 text-center transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:-outline-offset-[3px] focus-visible:outline-brand-primary sm:justify-items-start sm:gap-2.5 sm:px-4 sm:pb-4 sm:pt-3.5 sm:text-left ${isSel || st === "locked" ? "" : "hover:bg-[#f5f7fc]"}`}
           >
-            <span className={`relative z-[1] grid h-9 w-9 place-items-center rounded-full text-sm font-bold shadow-[0_0_0_4px_#fbfcfe] ${circle}`}>
+            <span className={`relative z-[1] grid h-9 w-9 place-items-center rounded-full text-sm font-bold ${isSel ? "shadow-[0_0_0_4px_var(--brand-primary-soft)]" : "shadow-[0_0_0_4px_#fbfcfe]"} transition-shadow ${circle}`}>
               {st === "done" ? <Check className="h-4 w-4" aria-hidden /> : st === "locked" ? <Lock className="h-4 w-4" aria-hidden /> : i + 1}
             </span>
             <span className="grid min-w-0 gap-1">
@@ -252,8 +254,8 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
     body = (
       <>
         <div ref={bandRef} className="relative rounded-t-2xl border-b border-brand-border/40 bg-[#fbfcfe]">
-          <ol aria-label="Stages" className="m-0 grid list-none grid-cols-3 px-1 pt-1 sm:px-2 sm:pt-1.5">{steps}</ol>
-          <span ref={indRef} aria-hidden className={`pointer-events-none absolute -bottom-px left-0 h-[3px] w-0 rounded-t-[3px] bg-brand-primary transition-[transform,width] duration-[380ms] ${EASE} motion-reduce:transition-none`} />
+          <ol aria-label="Stages" className="relative z-[1] m-0 grid list-none grid-cols-3 px-1 pt-1 sm:px-2 sm:pt-1.5">{steps}</ol>
+          <span ref={indRef} aria-hidden className={`pointer-events-none absolute left-0 top-0 z-0 w-0 rounded-t-xl border-b-[3px] border-brand-primary bg-brand-soft transition-[transform,width,top,height] duration-[380ms] ${EASE} motion-reduce:transition-none`} />
         </div>
         <div ref={windowRef} className={`overflow-hidden transition-[height] duration-[420ms] ${EASE} motion-reduce:transition-none`}>
           <div className={`flex items-start transition-transform duration-[420ms] ${EASE} motion-reduce:transition-none`} style={{ transform: `translateX(-${idx * 100}%)` }}>
