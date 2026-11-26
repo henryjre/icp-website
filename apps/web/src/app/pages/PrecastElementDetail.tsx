@@ -506,13 +506,18 @@ export function PrecastElementDetail() {
     const trackedTabs = tabs.map((t) => t.key);
     const onScroll = () => {
       if (isManualScrollingRef.current) return;
-      const headerOffset = 170;
+      // A section becomes active once its top passes ~40% down the viewport (just under the sticky bars
+      // would flag a section only after its heading is already hidden); at the page bottom, the last one wins.
+      const headerOffset = Math.max(170, window.innerHeight * 0.4);
       let current: Tab = trackedTabs[0] ?? "details";
       for (const tab of trackedTabs) {
         const el = sectionRefs.current[tab];
         if (!el) continue;
         if (el.getBoundingClientRect().top - headerOffset <= 0) current = tab;
         else break;
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        current = [...trackedTabs].reverse().find((t) => sectionRefs.current[t]) ?? current;
       }
       setActiveTab((prev) => (prev === current ? prev : current));
     };
@@ -875,7 +880,10 @@ export function PrecastElementDetail() {
       {/* ── Sticky section navigation ───────────────────────────────────── */}
       <div className="sticky top-[72px] sm:top-[80px] z-40 bg-[#f5f7fc]/95 backdrop-blur-md">
         <div className="max-w-[80rem] mx-auto border-b border-brand-border/40">
-          <SlidingSectionTabs tabs={tabs} activeTab={activeTab} onTabChange={scrollToSection} back={{ label: "Project Details", href: projectPath }} />
+          <SlidingSectionTabs tabs={tabs} activeTab={activeTab} onTabChange={scrollToSection} back={{
+            label: element.batch != null ? `Batch ${element.batch}` : "Unassigned",
+            href: `${projectPath}/batch/${element.batch ?? "unassigned"}`,
+          }} />
         </div>
       </div>
 
