@@ -24,6 +24,12 @@ function canAccessConfidential(role?: "admin" | "editor" | "client") {
   return role === "admin" || role === "editor";
 }
 
+function assertNotStageDocument(document: { category: string }) {
+  if (document.category === "INSPECTION_SHEET" || document.category === "DELIVERY_RECEIPT") {
+    throw new HttpError(409, "Manage this file from its stage record.");
+  }
+}
+
 function sanitizeName(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
@@ -41,7 +47,7 @@ elementsDocumentsRouter.get(
     if (!element) throw new HttpError(404, "Element not found");
 
     const docs = await prisma.document.findMany({
-      where: { elementId: req.params.elementId, scope: "ELEMENT" },
+      where: { elementId: req.params.elementId, scope: "ELEMENT", category: { in: ["TEST_RESULT", "PLAN"] } },
       include: { uploadedBy: true },
       orderBy: { createdAt: "desc" },
     });
@@ -332,6 +338,10 @@ documentsRouter.patch(
   asyncHandler(async (req, res) => {
     const payload = req.body;
 
+    const existing = await prisma.document.findUnique({ where: { id: req.params.documentId } });
+    if (!existing) throw new HttpError(404, "Document not found");
+    assertNotStageDocument(existing);
+
     const document = await prisma.document.update({
       where: { id: req.params.documentId },
       data: {
@@ -355,6 +365,7 @@ documentsRouter.delete(
   asyncHandler(async (req, res) => {
     const document = await prisma.document.findUnique({ where: { id: req.params.documentId } });
     if (!document) throw new HttpError(404, "Document not found");
+    assertNotStageDocument(document);
 
     await removeObject(document.s3Key);
     await prisma.document.delete({ where: { id: document.id } });
