@@ -17,7 +17,7 @@ export const stageUploadUrlBodySchema = z.object({
 });
 
 const file = z.object({
-  key: z.string().min(1),
+  s3Key: z.string().min(1),
   name: z.string().min(1),
   mimeType: z.string().min(1),
   sizeBytes: z.number().int().positive().max(MAX_UPLOAD_SIZE_BYTES),
@@ -84,11 +84,15 @@ export const installationBodySchema = z.object({
   pdf,
 });
 
-export const stageBodySchemas: Record<z.infer<typeof stageParamSchema>["stage"], z.ZodTypeAny> = {
+export const stageBodySchemas = {
   PRE_DELIVERY_INSPECTION: inspectionBodySchema,
   DELIVERY_RECEIVING: receivingBodySchema,
   INSTALLATION: installationBodySchema,
-};
+} as const;
+
+export type InspectionBody = z.infer<typeof inspectionBodySchema>;
+export type ReceivingBody = z.infer<typeof receivingBodySchema>;
+export type InstallationBody = z.infer<typeof installationBodySchema>;
 
 export function assertKeysUnderPrefix(keys: string[], prefix: string): void {
   if (keys.some((key) => !key.startsWith(prefix))) {

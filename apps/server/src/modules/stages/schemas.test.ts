@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { formatInstallationLocation } from "@icp/shared";
 import { assertKeysUnderPrefix, inspectionBodySchema } from "./schemas.js";
 
-const photo = () => ({ key: "k/a.jpg", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 10 });
+const photo = () => ({ s3Key: "k/a.jpg", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 10 });
 const row = (over: object = {}) => ({ batch: "1", quantity: 2, result: "PASSED", ...over });
 const body = (rowOver: object = {}, over: object = {}) => ({
   date: "2026-01-02", personName: "Bob", rows: [row(rowOver)], photos: [], pdf: null, ...over,

@@ -340,7 +340,7 @@ export interface ElementStagesDTO {
 }
 
 export interface UploadedStageFileDTO {
-  key: string;
+  s3Key: string;
   name: string;
   mimeType: string;
   sizeBytes: number;
