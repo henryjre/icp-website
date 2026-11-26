@@ -32,3 +32,11 @@ test("formula text stays text", async () => {
   wb.getWorksheet("Summary")!.eachRow((row) => row.eachCell((c) => { if (c.value === text) found = c; }));
   assert.equal(found?.type, ExcelJS.ValueType.String);
 });
+
+test("installation has only Date field", () =>
+  assert.deepEqual(section([rec("INSTALLATION", {})], 2).fields.map(([k]) => k), ["Date"]));
+test("inspection fields", () =>
+  assert.deepEqual(section([rec("PRE_DELIVERY_INSPECTION", { documentId: "x", photos: [1, 2] })], 0).fields,
+    [["Date", "2026-11-10"], ["Inspected By", "Ann"], ["Post-Fabrication Photos", "2"], ["RIN Attached", "Yes"]]));
+test("exported is Manila date", () =>
+  assert.deepEqual(buildSummarySheet(el(), [], new Date("2026-11-25T20:00:00Z")).header.at(-1), ["Exported", "2026-11-26"]));

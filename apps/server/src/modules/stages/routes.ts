@@ -128,7 +128,7 @@ elementsStagesRouter.get(
     const { elementId } = elementIdParamSchema.parse(req.params);
     const { element, sheet } = await loadSummary(elementId);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", `attachment; filename="${sanitizeName(element.serialNumber ?? element.name)}-summary.xlsx"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${sanitizeName(element.serialNumber || element.name)}-summary.xlsx"`);
     return res.send(await toXlsxBuffer(sheet));
   }),
 );
