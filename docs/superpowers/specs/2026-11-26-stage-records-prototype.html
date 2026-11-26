@@ -290,6 +290,53 @@ body:has(dialog[open]) { overflow: hidden; }
   h2 { font-size: 18px; }
   .sub { font-size: 13px; margin-top: 4px; }
 }
+@keyframes rise { from { opacity: 0; transform: translateY(-6px); } }
+/* Stepper + single stage card: the stepper is the card's top band; the selected step is underlined where it meets its content. */
+.timeline { display: grid; }
+.stage-card { padding: 0; overflow: hidden; }
+.stepper { list-style: none; margin: 0; padding: 6px 8px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--border-40); background: #fbfcfe; border-radius: 16px 16px 0 0; }
+.stepper li { position: relative; min-width: 0; display: flex; }
+/* Connector between circles: navy only when both ends are recorded; fades from navy into grey towards the next stage. */
+.stepper li:not(:last-of-type)::after { content: ""; position: absolute; z-index: 0; top: 32px; left: 60px; right: -14px; height: 2px; border-radius: 2px; background: var(--border-60); }
+.stepper li.done:has(+ li.done)::after { background: var(--navy); }
+.stepper li.done:has(+ li.next)::after { background: linear-gradient(90deg, var(--navy), var(--border-60)); }
+.step { position: relative; flex: 1; display: grid; align-content: start; gap: 10px; padding: 14px 16px 16px; border: 0; border-radius: 12px 12px 0 0; background: none; text-align: left; cursor: pointer; transition: background .15s ease; }
+.step:hover:not(:disabled):not(.sel) { background: var(--field); }
+.stepper { position: relative; }
+.track-wrap { overflow: hidden; transition: height .42s cubic-bezier(.22,1,.36,1); }
+.track { display: flex; align-items: flex-start; transition: transform .42s cubic-bezier(.22,1,.36,1); will-change: transform; }
+.slide { flex: 0 0 100%; min-width: 0; }
+.ind { position: absolute; left: 0; bottom: -1px; height: 3px; width: 0; border-radius: 3px 3px 0 0; background: var(--navy); transition: transform .38s cubic-bezier(.22,1,.36,1), width .38s cubic-bezier(.22,1,.36,1); pointer-events: none; }
+.step:disabled { cursor: default; }
+.step:focus-visible { outline-offset: -3px; }
+.circle { position: relative; z-index: 1; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 700; box-shadow: 0 0 0 4px #fbfcfe; }
+.circle svg { width: 16px; height: 16px; }
+.done .circle { background: var(--navy); color: #fff; }
+.next .circle { background: var(--white); border: 2px solid var(--sky); color: var(--sky); }
+.next .sel .circle { background: var(--sky); color: #fff; }
+.locked .circle { background: var(--field); border: 1px solid var(--border); color: #9aa8c0; }
+.stext { display: grid; gap: 4px; min-width: 0; }
+.sname { font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--muted); }
+.sel .sname { color: var(--navy); font-weight: 700; }
+.done .sname { color: var(--navy); }
+.sname .short { display: none; }
+.locked .sname, .locked .smeta { color: #8a97ae; }
+.smeta { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stext .badge { justify-self: start; }
+/* The stepper already shows name, date and result on wide screens; the card header only appears on phones. */
+.phead { display: none; }
+.pname { margin: 0; font-size: 16px; font-weight: 700; }
+.stage-card .panel { margin: 0; padding: 20px 24px 22px; opacity: 1; }
+@container page (max-width: 600px) {
+  .stepper { padding: 4px 4px 0; }
+  .stepper li:not(:last-of-type)::after { top: 30px; left: calc(50% + 24px); right: calc(-50% + 24px); }
+  .step { justify-items: center; text-align: center; gap: 6px; padding: 12px 4px 12px; }
+  .sname .long, .stext .smeta, .stext .badge { display: none; }
+  .sname .short { display: inline; font-size: 12.5px; }
+  .phead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 16px 16px 0; }
+  .phead .meta { margin-top: 2px; }
+  .stage-card .panel { padding: 16px 16px 20px; }
+}
 </style>
 
 <div class="wrap">
@@ -333,7 +380,7 @@ body:has(dialog[open]) { overflow: hidden; }
     </div>
   </section>
 
-  <div class="card" id="timeline"></div>
+  <div id="timeline" class="timeline"></div>
 
   <dialog id="summary" aria-labelledby="sumTitle">
     <div class="sheet">
@@ -357,6 +404,7 @@ const ICON = {
   insp: I('<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>'),
   recv: I('<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62L18.3 9.38a1 1 0 0 0-.78-.38H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>'),
   inst: I('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
+  check: I('<path d="M20 6 9 17l-5-5"/>', 3),
   lock: I('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
   plus: I('<path d="M12 5v14M5 12h14"/>'),
   chev: I('<path d="m6 9 6 6 6-6"/>'),
@@ -475,47 +523,104 @@ function pendingFor(s) {
   return (state.pending[key] ??= { date: new Date().toLocaleDateString("en-CA"), by: "", rows: [], photos: 0, pdf: null, isNew: true });
 }
 
+function defaultSel() {
+  const d = DATA[state.el];
+  const next = STAGES.find((s, i) => !d[s.key] && (i === 0 || d[STAGES[i - 1].key]));
+  const last = [...STAGES].reverse().find((s) => d[s.key]);
+  if (state.role === "editor" && next) return next.key;
+  return (last || STAGES[0]).key;
+}
+
+// Stepper across the top shows the sequence and each stage's status; the card below shows one stage at a time.
 function render() {
   const d = DATA[state.el];
   headerControls();
-  document.getElementById("timeline").innerHTML = STAGES.map((s, i) => {
-    const rec = d[s.key];
-    const prevDone = i === 0 || d[STAGES[i - 1].key];
-    const status = rec ? "done" : prevDone ? "next" : "locked";
-    const editing = state.editing === s.key;
-    const drafting = !rec && status === "next" && state.role === "editor";
-    const open = (rec || drafting) && state.open.has(s.key) && !editing;
-    let html;
-    if (rec && !editing) {
-      const b = badge(s, rec);
-      html = `
-        <button type="button" class="row" data-toggle="${s.key}" aria-expanded="${open}" aria-controls="d-${s.key}">
-          <span class="tile done">${ICON[s.key]}</span>
-          <span><p class="name">${s.name}</p><p class="meta">${fmt(rec.date)}${rec.by ? ` by ${esc(rec.by)}` : ""}<br><span class="badge badge-m ${b.tone}">${b.text}</span></p></span>
-          <span class="right"><span class="badge ${b.tone}">${b.text}</span><span class="chev" aria-hidden="true">${ICON.chev}</span></span>
-        </button>
-        <div class="collapse" id="d-${s.key}"${open ? "" : " inert"}><div>${panel(s, rec)}</div></div>`;
-    } else if (editing) {
-      html = `<div class="row"><span class="tile done">${ICON[s.key]}</span><span><p class="name">${s.name}</p><p class="meta">${rec ? "Editing record" : "New record"}</p></span></div>${form(s)}`;
-    } else if (drafting) {
-      // The next stage opens like any other: same panel, empty, with dashed add cards. No separate Record button.
-      const p = pendingFor(s);
-      const n = p.rows.length;
-      html = `
-        <button type="button" class="row" data-toggle="${s.key}" aria-expanded="${open}" aria-controls="d-${s.key}">
-          <span class="tile next">${ICON[s.key]}</span>
-          <span><p class="name">${s.name}</p><p class="meta">${n ? `Draft with ${n} ${s.key === "inst" ? "location" : "assessment"}${n > 1 ? "s" : ""}, not saved yet` : "Not yet recorded"}</p></span>
-          <span class="right">${n ? '<span class="badge info">Draft</span>' : ""}<span class="chev" aria-hidden="true">${ICON.chev}</span></span>
-        </button>
-        <div class="collapse" id="d-${s.key}"${open ? "" : " inert"}><div>${panel(s, p)}</div></div>`;
-    } else if (status === "next") {
-      html = `<div class="row"><span class="tile next">${ICON[s.key]}</span>
-        <span><p class="name">${s.name}</p><p class="meta">Not yet recorded</p></span></div>`;
-    } else {
-      html = `<div class="row"><span class="tile locked">${ICON.lock}</span><span><p class="name">${s.name}</p><p class="meta">Available after ${STAGES[i - 1].name}</p></span></div>`;
-    }
-    return `<div class="stage ${status}${open ? " open" : ""}" data-stage="${s.key}">${html}</div>`;
+  const statusOf = (s, i) => (d[s.key] ? "done" : i === 0 || d[STAGES[i - 1].key] ? "next" : "locked");
+  if (!state.sel || statusOf(STAGES.find((s) => s.key === state.sel), STAGES.findIndex((s) => s.key === state.sel)) === "locked") state.sel = defaultSel();
+  const short = { insp: "Inspection", recv: "Receiving", inst: "Installation" };
+  const steps = STAGES.map((s, i) => {
+    const st = statusOf(s, i), rec = d[s.key], sel = state.sel === s.key;
+    const b = rec ? badge(s, rec) : null;
+    const circle = st === "done" ? ICON.check : st === "locked" ? ICON.lock : `<span class="num">${i + 1}</span>`;
+    const meta = rec
+      ? `<span class="smeta">${fmt(rec.date)}</span><span class="badge ${b.tone}">${b.text}</span>`
+      : `<span class="smeta">${st === "locked" ? `After ${short[STAGES[i - 1].key]}` : "Not yet recorded"}</span>`;
+    return `<li class="${st}"><button type="button" class="step${sel ? " sel" : ""}" data-step="${s.key}"${st === "locked" ? " disabled" : ""} aria-current="${sel ? "step" : "false"}">
+      <span class="circle">${circle}</span>
+      <span class="stext"><span class="sname"><span class="long">${s.name}</span><span class="short">${short[s.key]}</span></span>${meta}</span>
+    </button></li>`;
   }).join("");
+
+  // All three stages sit side by side in one horizontal track; selecting a step scrolls the track to it.
+  const slides = STAGES.map((s, i) => {
+    const st = statusOf(s, i), rec = d[s.key], active = s.key === state.sel;
+    let head, body;
+    if (rec) {
+      const b = badge(s, rec);
+      head = `<div><h3 class="pname">${s.name}</h3><p class="meta">${fmt(rec.date)}${rec.by ? ` by ${esc(rec.by)}` : ""}</p></div><span class="badge ${b.tone}">${b.text}</span>`;
+      body = panel(s, rec);
+    } else if (st === "locked") {
+      head = `<div><h3 class="pname">${s.name}</h3><p class="meta">Available after ${STAGES[i - 1].name}</p></div>`;
+      body = `<div class="panel"><p class="none">Available after ${STAGES[i - 1].name}.</p></div>`;
+    } else if (state.role === "editor") {
+      const p = pendingFor(s);
+      head = `<div><h3 class="pname">${s.name}</h3><p class="meta">${p.rows.length ? "Draft, not saved yet" : "New record"}</p></div>${p.rows.length ? '<span class="badge info">Draft</span>' : ""}`;
+      body = panel(s, p);
+    } else {
+      head = `<div><h3 class="pname">${s.name}</h3><p class="meta">Not yet recorded</p></div>`;
+      body = `<div class="panel"><p class="none">This stage hasn't been recorded yet.</p></div>`;
+    }
+    return `<section class="slide" id="d-${s.key}" data-stage="${s.key}"${active ? "" : ' inert aria-hidden="true"'}><div class="phead">${head}</div>${body}</section>`;
+  }).join("");
+  document.getElementById("timeline").innerHTML = `
+    <div class="card stage-card">
+      <ol class="stepper" aria-label="Stages">${steps}<span class="ind" aria-hidden="true"></span></ol>
+      <div class="track-wrap"><div class="track">${slides}</div></div>
+    </div>`;
+  placeIndicator();
+  placeTrack();
+}
+
+function placeTrack() {
+  const wrap = document.querySelector(".track-wrap"), track = wrap?.querySelector(".track");
+  if (!track) return;
+  const idx = STAGES.findIndex((x) => x.key === state.sel);
+  const active = track.children[idx];
+  const to = { idx, h: active.offsetHeight };
+  const from = state.slide && state.slide.el === state.el ? state.slide : null;
+  const apply = (v) => { track.style.transform = `translateX(${-v.idx * 100}%)`; wrap.style.height = `${v.h}px`; };
+  track.style.transition = wrap.style.transition = "none";
+  apply(from || to);
+  if (from && !REDUCED && (from.idx !== to.idx || from.h !== to.h)) {
+    wrap.getBoundingClientRect(); // commit the start position
+    track.style.transition = wrap.style.transition = "";
+    apply(to);
+  }
+  state.slide = { ...to, el: state.el };
+  // Keep the window sized to the active stage as its content grows or shrinks (adding batches, editing).
+  state.ro?.disconnect();
+  state.ro = new ResizeObserver(() => { const h = active.offsetHeight; if (h !== state.slide.h) { wrap.style.height = `${h}px`; state.slide.h = h; } });
+  state.ro.observe(active);
+}
+
+// One underline that glides to the selected step, so a step change reads as movement.
+function placeIndicator() {
+  const ol = document.querySelector(".stepper"), sel = ol?.querySelector(".step.sel"), ind = ol?.querySelector(".ind");
+  if (!sel || !ind) return;
+  const o = ol.getBoundingClientRect(), r = sel.getBoundingClientRect();
+  const inset = r.width < 160 ? r.width * 0.18 : 12;
+  const to = { x: r.left - o.left + inset, w: r.width - inset * 2 };
+  const from = state.ind && state.ind.el === state.el ? state.ind : null;
+  ind.style.transition = "none";
+  ind.style.transform = `translateX(${(from || to).x}px)`;
+  ind.style.width = `${(from || to).w}px`;
+  if (from && !REDUCED && (from.x !== to.x || from.w !== to.w)) {
+    ind.getBoundingClientRect(); // commit the start position before transitioning
+    ind.style.transition = "";
+    ind.style.transform = `translateX(${to.x}px)`;
+    ind.style.width = `${to.w}px`;
+  }
+  state.ind = { ...to, el: state.el };
 }
 
 function panel(s, rec) {
@@ -752,17 +857,24 @@ document.addEventListener("click", (e) => {
     seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === t)));
     document.getElementById("viewport").classList.toggle("mobile", t.dataset.v === "mobile");
     document.getElementById("deviceNote").hidden = t.dataset.v !== "mobile";
+    setTimeout(() => { state.ind = null; state.slide = null; placeIndicator(); placeTrack(); }, 340); // re-measure after the frame resizes
     return;
   }
   if (seg) {
     seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === t)));
     state[seg.id] = t.dataset.v;
-    state.editing = null; state.adding = null; state.editIdx = null; state.confirm = null; state.draft = null; state.open.clear();
+    state.editing = null; state.adding = null; state.editIdx = null; state.confirm = null; state.draft = null; state.open.clear(); state.sel = null;
     return render();
   }
   if (t.id === "openSummary") return openSummary();
   if (t.id === "closeSummary" || t.id === "closeSummary2") return document.getElementById("summary").close();
   if (t.id === "excel") { const l = t.querySelector("span"); l.textContent = "Preparing file..."; setTimeout(() => { l.textContent = "Download Excel"; }, 900); return; }
+  if (t.dataset.step) {
+    if (t.dataset.step === state.sel) return;
+    state.sel = t.dataset.step; state.adding = null; state.editIdx = null; state.confirm = null; state.draft = null;
+    return render();
+  }
+
   if (t.dataset.toggle) { setOpen(t.dataset.toggle, !state.open.has(t.dataset.toggle)); return headerControls(); }
   if (t.dataset.record) return startEdit(t.dataset.record);
   if (t.dataset.edit) return startEdit(t.dataset.edit);
@@ -871,6 +983,7 @@ document.addEventListener("input", (e) => {
 });
 
 render();
+addEventListener("resize", () => { state.ind = null; placeIndicator(); });
 </script>
 <script>
 // Close the summary when clicking the dimmed backdrop (outside the sheet).

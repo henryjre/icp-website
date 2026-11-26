@@ -1,0 +1,29 @@
+# Stage Records rebuild brief
+
+Rebuild the Stage Records section on the precast element page to match the approved prototype:
+`docs/superpowers/specs/2026-11-26-stage-records-prototype.html` (open it in a browser and click through every state: Editor/Client, the three sample elements, Desktop/Mobile, add/edit/remove batch, draft record, summary modal). The prototype is the UI spec; its JS is throwaway, don't port it. Build with the app's own stack and conventions (React 18, Tailwind classes from the existing page, lucide-react icons, `apiClient`, `uploadToPresignedUrl`, the toaster).
+
+Original spec for context: `docs/superpowers/specs/2026-11-23-element-stage-records-design.md`.
+
+## Data changes (server + shared)
+1. Inspection rows: each batch stores `passedQty` and `failedQty` (both int >= 0, at least one > 0). When `failedQty > 0`: `observedDamage` required, `repairDate` optional, post-repair photos allowed (existing `StagePhoto.inspectionRowId`). When `failedQty = 0`, damage/repair fields and repair photos are cleared.
+2. Receiving rows: `passedQty` and `damagedQty` (int >= 0, at least one > 0), `remarks` optional.
+3. Installation end-part label: `formatInstallationLocation` returns `"CB-12 + E"` (was `"CB-12E"`). Update tests.
+4. Migration must pass `scripts/check-zero-downtime-migrations.mjs` (no DROP COLUMN/TABLE/TYPE, no SET NOT NULL, no required column without default). So: ADD the new int columns with `DEFAULT 0`; backfill from the old `quantity`/`result` (PASSED -> passedQty, FAILED -> failedQty, WITH_DAMAGE -> damagedQty); make old `quantity`/`result` nullable (`DROP NOT NULL` is allowed) and stop reading/writing them in code (keep them in schema.prisma as optional, comment `// legacy, unused`). Replace the `InspectionRow_failed_needs_damage` CHECK with `"failedQty" = 0 OR "observedDamage" IS NOT NULL` (DROP CONSTRAINT is allowed).
+5. Update zod schemas, shared DTOs, mappers, summary builder + xlsx (Inspection columns: Batch, Passed, Failed, Observed Damage, Repair Date, Repair Photos; Receiving: Batch, Passed, With Damage, Remarks; Installation: Catch Basin Number, Batch, Cardinal Direction, Remarks with direction as North/East/South/West), stage badge logic, `seedSample.ts` sample data, and all server tests.
+
+## UI (web) — match the prototype
+- Section heading as other page sections (SectionHeading-style tile + title), progress line "N of 3 stages recorded. Next: X." Header right: "View summary" button (icon-only on narrow screens, with aria-label). No Expand all, no tabs.
+- One white rounded card; one row per stage. Recorded stage: whole row is a button toggling an animated fold (height), stage icon tile, name, "date by person", one badge in pieces ("All passed", "N pcs repaired", "N pcs need repair", "All received", "N pcs damaged", "N locations"). Next stage (editor): same clickable row, dashed tile, opens an empty draft panel. Next stage (client): "Not yet recorded", not clickable. Locked: lock tile, "Available after X".
+- Open panel: (draft only) plain date + person fields (labels "Inspection Date"/"Delivery Date"/"Installation Date", "Inspected by"/"Received by"); "Assessment" (or "Installation location") list of batch cards with labelled fields (4-column, 2 on narrow), note line ("Observed Damage: …", "Remarks: …", "No issues noted"), post-repair photos on failed inspection batches; editor-only icon buttons (pencil, trash) at the card's lower right; trash asks inline ("Remove?" + X + confirm) sliding out from the trash icon; at least one batch must remain. Dashed "Add assessment"/"Add location" card opens an inline entry card that looks like the view card with inputs (expands with a height animation; Cancel / Add or Save changes). Post-repair photo upload only while adding/editing a batch. Then photos block + document block side by side (dashed upload tile, document card that opens the PDF, separate icon button to change it). Footer: "Last saved by X" for saved records; for drafts "Add at least one assessment to save this record" + Discard / Save record (disabled until one batch).
+- Every change to a saved record (add/edit/remove batch, add photo, change PDF) saves immediately with the existing `PUT /elements/:id/stages/:stage` (send the whole record with existing file keys so nothing is lost). A draft saves on "Save record".
+- Summary: a modal (native `<dialog>` or the app's existing Modal component if it fits) with element details, each stage's facts and batch table, "Not yet recorded" for empty stages; footer Close + Download Excel (existing download). Full-screen on phones. Remove the old Summary tab/preview component if unused.
+- Installation entry: Cardinal Direction select (North/East/South/West, styled with the page's inputs), End part as a pill switch (role="switch").
+- In-card inputs: white, visible border, page focus ring. Dashed cards use the page's dropzone style (2px dashed brand-border, #f5f7fc fill, 16px radius, sky border on hover).
+- Respect prefers-reduced-motion. Keyboard and screen-reader labels on all icon buttons.
+- Client role: read-only (no add/edit/remove/upload controls).
+
+## Constraints
+- Branch `feat/element-stage-records`; commit in logical steps; don't push.
+- Never upload to or delete from the real S3 bucket configured in `.env`. For a browser check, use the local Postgres (docker `icp-local-pg`, already has the app's data and sample data; run `pnpm --filter @icp/server exec tsx src/scripts/prisma.ts migrate deploy` then re-run `pnpm --filter @icp/server exec tsx src/scripts/seedSample.ts`). Sample logins: admin.sample@icp.test / editor.sample@icp.test / client.sample@icp.test, password Sample123!. Dev servers via `pnpm dev` or the existing ones on :4000/:5173 if running.
+- Verify: `pnpm --filter @icp/server test`, `pnpm build`, `pnpm test:migrations`, zero-downtime checker on the new migration, plus a browser pass of the main flows at desktop and 375px.
