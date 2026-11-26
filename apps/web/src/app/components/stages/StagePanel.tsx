@@ -103,6 +103,8 @@ export function toBody(stage: StageType, d: Draft): SaveInspectionRequestDTO | S
 }
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+// Stage content padding inside the stepper card.
+export const PANEL = "px-4 pb-5 pt-4 sm:px-6 sm:pb-[22px] sm:pt-5";
 const LABEL = "text-[11px] font-medium uppercase tracking-[0.06em] text-brand-muted";
 const EMPTY = "font-medium text-[#9aa8c0]";
 // In-card inputs: white with a visible border so they read as editable on the white card.
@@ -492,7 +494,7 @@ export function StagePanel({ stage, elementId, defaultBatch, rec, record, canEdi
   const docId = record?.document && rec.pdf && record.pdf?.s3Key === rec.pdf.s3Key ? record.document.id : null;
 
   return (
-    <div className="mx-4 mb-4 grid gap-4 sm:mb-5 sm:ml-[70px] sm:mr-5">
+    <div className={`${PANEL} grid gap-4`}>
       {isNew && canEdit && (
         <div className="grid gap-x-5 gap-y-3.5 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1.5">

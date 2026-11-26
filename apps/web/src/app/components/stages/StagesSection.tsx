@@ -1,21 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ChevronDown, ClipboardCheck, Lock, Table2, Truck, Wrench } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Check, Lock, Table2 } from "lucide-react";
 import type { ElementStagesDTO, ElementStatus, StageType } from "@icp/shared";
 import { apiClient } from "../../lib/api/client";
 import { toast } from "../Toast";
-import { STAGE_META, StagePanel, fmtDate, fromRecord, toBody } from "./StagePanel";
+import { PANEL, STAGE_META, StagePanel, fmtDate, fromRecord, toBody } from "./StagePanel";
 import type { Draft } from "./StagePanel";
 import { SummaryDialog } from "./SummaryDialog";
 import { errorMessage, todayISO } from "./UploadFields";
 
-const STAGES: { key: StageType; icon: LucideIcon }[] = [
-  { key: "PRE_DELIVERY_INSPECTION", icon: ClipboardCheck },
-  { key: "DELIVERY_RECEIVING", icon: Truck },
-  { key: "INSTALLATION", icon: Wrench },
+const STAGES: { key: StageType; short: string }[] = [
+  { key: "PRE_DELIVERY_INSPECTION", short: "Inspection" },
+  { key: "DELIVERY_RECEIVING", short: "Receiving" },
+  { key: "INSTALLATION", short: "Installation" },
 ];
+type Status = "done" | "next" | "locked";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -40,8 +39,7 @@ function Badge({ text, tone, className }: { text: string; tone: Tone; className:
 }
 
 const emptyDraft = (): Draft => ({ date: todayISO(), personName: "", rows: [], photos: [], pdf: null });
-const ROW = "grid w-full grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 text-left sm:gap-3.5 sm:px-5 sm:py-4";
-const TILE = "grid h-9 w-9 place-items-center rounded-xl";
+const EASE = "ease-[cubic-bezier(.22,1,.36,1)]";
 
 interface Props {
   elementId: string;
@@ -53,10 +51,14 @@ interface Props {
 }
 
 export function StagesSection({ elementId, elementBatch, fileBase, canEdit, heading, onStatusChange }: Props) {
-  const reduce = useReducedMotion();
   const [data, setData] = useState<ElementStagesDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<Set<StageType>>(new Set());
+  const [sel, setSel] = useState<StageType | null>(null);
+  const bandRef = useRef<HTMLDivElement>(null);
+  const indRef = useRef<HTMLSpanElement>(null);
+  const windowRef = useRef<HTMLDivElement>(null);
+  const slideRefs = useRef<(HTMLElement | null)[]>([]);
+  const placed = useRef(false);
   // Unsaved drafts for new stages, and optimistic copies of saved records while a save is in flight.
   const [local, setLocal] = useState<Partial<Record<StageType, Draft>>>({});
   const [saving, setSaving] = useState<StageType | null>(null);
@@ -107,12 +109,45 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
     void save(stage, d);
   };
 
-  const toggle = (stage: StageType) =>
-    setOpen((s) => {
-      const copy = new Set(s);
-      if (!copy.delete(stage)) copy.add(stage);
-      return copy;
+  // First load picks the step: editors land on the next stage to record, clients on the latest recorded one.
+  useEffect(() => {
+    if (!data || sel) return;
+    const latest = [...STAGES].reverse().find((s) => data.records[s.key]);
+    const next = canEdit ? STAGES.find((s) => !data.records[s.key] && data.allowed[s.key].canSave) : undefined;
+    setSel((next ?? latest ?? STAGES[0]).key);
+  }, [data, sel, canEdit]);
+
+  // Underline under the selected step and the window height follow layout changes (resize, batches added).
+  const idx = STAGES.findIndex((s) => s.key === sel);
+  useLayoutEffect(() => {
+    const band = bandRef.current, ind = indRef.current, win = windowRef.current, slide = slideRefs.current[idx];
+    if (!band || !ind || !win || !slide) return;
+    slideRefs.current.forEach((el, i) => {
+      el?.toggleAttribute("inert", i !== idx);
+      el?.setAttribute("aria-hidden", String(i !== idx));
     });
+    const place = () => {
+      win.style.height = `${slide.offsetHeight}px`;
+      const step = band.querySelector<HTMLElement>('[aria-current="step"]');
+      if (!step) return;
+      const o = band.getBoundingClientRect(), r = step.getBoundingClientRect();
+      const inset = r.width < 160 ? r.width * 0.18 : 12;
+      ind.style.transform = `translateX(${r.left - o.left + inset}px)`;
+      ind.style.width = `${r.width - inset * 2}px`;
+    };
+    // No glide on first paint.
+    if (!placed.current) ind.style.transition = "none";
+    place();
+    if (!placed.current) {
+      ind.getBoundingClientRect();
+      ind.style.transition = "";
+      placed.current = true;
+    }
+    const ro = new ResizeObserver(place);
+    ro.observe(slide);
+    ro.observe(band);
+    return () => ro.disconnect();
+  }, [idx, data]);
 
   let progress = "";
   if (data) {
@@ -123,81 +158,110 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
 
   let body: ReactNode;
   if (error) body = <p role="alert" className="p-5 text-sm text-red-600">{error}</p>;
-  else if (!data) body = <div aria-busy="true" aria-label="Loading stage records" className="grid gap-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="h-11 animate-pulse rounded-xl bg-brand-border/30" />)}</div>;
+  else if (!data || !sel) body = <div aria-busy="true" aria-label="Loading stage records" className="grid gap-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="h-11 animate-pulse rounded-xl bg-brand-border/30" />)}</div>;
   else {
-    body = STAGES.map(({ key, icon: Icon }, i) => {
+    const status = STAGES.map(({ key }): Status => (data.records[key] ? "done" : data.allowed[key].canSave ? "next" : "locked"));
+    const steps = STAGES.map(({ key, short }, i) => {
       const m = STAGE_META[key];
+      const st = status[i];
+      const isSel = key === sel;
       const record = data.records[key];
-      const canDraft = !record && canEdit && data.allowed[key].canSave;
-      if (!record && !canDraft) {
-        const locked = !data.allowed[key].canSave;
-        return (
-          <div key={key} className={ROW}>
-            <span className={`${TILE} ${locked ? "bg-[#f5f7fc] text-[#9aa8c0]" : "border-[1.5px] border-dashed border-brand-border bg-white text-brand-muted"}`}>
-              {locked ? <Lock className="h-4 w-4" aria-hidden /> : <Icon className="h-4 w-4" aria-hidden />}
-            </span>
-            <span className="min-w-0">
-              <span className={`block text-sm font-semibold ${locked ? "text-[#8a97ae]" : "text-brand-primary"}`}>{m.name}</span>
-              <span className={`block text-[12.5px] ${locked ? "text-[#8a97ae]" : "text-brand-muted"}`}>
-                {locked ? `Available after ${STAGE_META[STAGES[i - 1].key].name}` : "Not yet recorded"}
-              </span>
-            </span>
-          </div>
-        );
-      }
-
-      const rec = local[key] ?? (record ? fromRecord(record) : emptyDraft());
-      const isOpen = open.has(key);
-      const n = rec.rows.length;
-      const badge = record ? stageBadge(key, rec) : n ? { text: "Draft", tone: "info" as const } : null;
-      const meta = record
-        ? `${fmtDate(rec.date)}${rec.personName ? ` by ${rec.personName}` : ""}`
-        : n ? `Draft with ${n} ${m.noun}${n > 1 ? "s" : ""}, not saved yet` : "Not yet recorded";
+      const badge = record ? stageBadge(key, local[key] ?? fromRecord(record)) : null;
+      const line = st === "done" && status[i + 1] === "done" ? "bg-brand-primary" : st === "done" && status[i + 1] === "next" ? "bg-gradient-to-r from-brand-primary to-brand-border/60" : "bg-brand-border/60";
+      const circle =
+        st === "done" ? "bg-brand-primary text-white"
+        : st === "locked" ? "border border-brand-border bg-[#f5f7fc] text-[#9aa8c0]"
+        : isSel ? "bg-brand-secondary text-white" : "border-2 border-brand-secondary bg-white text-brand-secondary";
+      const nameTone = isSel ? "font-bold text-brand-primary" : st === "done" ? "text-brand-primary" : st === "locked" ? "text-[#8a97ae]" : "text-brand-muted";
       return (
-        <div key={key}>
-          <button type="button" onClick={() => toggle(key)} aria-expanded={isOpen} aria-controls={`stage-panel-${key}`} className={`group ${ROW} cursor-pointer transition-colors hover:bg-[#f5f7fc] focus-visible:outline-2 focus-visible:-outline-offset-[3px] focus-visible:outline-brand-primary`}>
-            <span className={`${TILE} ${record ? "bg-brand-soft text-brand-secondary" : "border-[1.5px] border-dashed border-brand-border bg-white text-brand-muted transition-colors group-hover:border-brand-secondary group-hover:text-brand-secondary"}`}>
-              <Icon className="h-4 w-4" aria-hidden />
+        <li key={key} className="relative flex min-w-0">
+          {i < STAGES.length - 1 && <span aria-hidden className={`absolute left-[calc(50%+24px)] right-[calc(-50%+24px)] top-[30px] z-0 h-0.5 rounded-sm sm:left-[60px] sm:right-[-14px] sm:top-8 ${line}`} />}
+          <button
+            type="button"
+            disabled={st === "locked"}
+            aria-current={isSel ? "step" : undefined}
+            onClick={() => setSel(key)}
+            className={`relative grid flex-1 content-start justify-items-center gap-1.5 rounded-t-xl px-1 py-3 text-center transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:-outline-offset-[3px] focus-visible:outline-brand-primary sm:justify-items-start sm:gap-2.5 sm:px-4 sm:pb-4 sm:pt-3.5 sm:text-left ${isSel || st === "locked" ? "" : "hover:bg-[#f5f7fc]"}`}
+          >
+            <span className={`relative z-[1] grid h-9 w-9 place-items-center rounded-full text-sm font-bold shadow-[0_0_0_4px_#fbfcfe] ${circle}`}>
+              {st === "done" ? <Check className="h-4 w-4" aria-hidden /> : st === "locked" ? <Lock className="h-4 w-4" aria-hidden /> : i + 1}
             </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-brand-primary">{m.name}</span>
-              <span className="block text-[12.5px] text-brand-muted">{meta}</span>
-              {badge && <Badge {...badge} className="mt-1 inline-flex sm:hidden" />}
-            </span>
-            <span className="flex items-center gap-3">
-              {badge && <Badge {...badge} className="hidden sm:inline-flex" />}
-              <ChevronDown className={`h-[18px] w-[18px] text-[#8a97ae] transition-transform duration-300 motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+            <span className="grid min-w-0 gap-1">
+              <span className={`text-[12.5px] font-semibold leading-[1.3] sm:text-sm ${nameTone}`}>
+                <span className="hidden sm:inline">{m.name}</span>
+                <span className="sm:hidden">{short}</span>
+              </span>
+              <span className={`hidden text-[12.5px] tabular-nums sm:block ${st === "locked" ? "text-[#8a97ae]" : "text-brand-muted"}`}>
+                {record ? fmtDate(record.date) : st === "locked" && i > 0 ? `After ${STAGES[i - 1].short}` : "Not yet recorded"}
+              </span>
+              {badge && <Badge {...badge} className="hidden justify-self-start sm:inline-flex" />}
             </span>
           </button>
-          <AnimatePresence initial={false}>
-            {isOpen && (
-              <motion.div
-                id={`stage-panel-${key}`}
-                key="panel"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={reduce ? { duration: 0 } : { duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-                className="overflow-hidden"
-              >
-                <StagePanel
-                  stage={key}
-                  elementId={elementId}
-                  defaultBatch={elementBatch}
-                  rec={rec}
-                  record={record}
-                  canEdit={canEdit}
-                  saving={saving === key}
-                  onChange={async (next) => (record ? save(key, next) : (setDraft(key, next), true))}
-                  onCommit={() => commit(key, rec)}
-                  onDiscard={() => setDraft(key, undefined)}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+        </li>
       );
     });
+
+    const slides = STAGES.map(({ key }, i) => {
+      const m = STAGE_META[key];
+      const record = data.records[key];
+      const prev = i > 0 ? STAGE_META[STAGES[i - 1].key].name : "";
+      const canDraft = !record && canEdit && status[i] === "next";
+      let meta: string;
+      let badge: { text: string; tone: Tone } | null = null;
+      let content: ReactNode;
+      if (record || canDraft) {
+        const rec = local[key] ?? (record ? fromRecord(record) : emptyDraft());
+        const n = rec.rows.length;
+        badge = record ? stageBadge(key, rec) : n ? { text: "Draft", tone: "info" } : null;
+        meta = record
+          ? `${fmtDate(rec.date)}${rec.personName ? ` by ${rec.personName}` : ""}`
+          : n ? `Draft with ${n} ${m.noun}${n > 1 ? "s" : ""}, not saved yet` : "Not yet recorded";
+        content = (
+          <StagePanel
+            stage={key}
+            elementId={elementId}
+            defaultBatch={elementBatch}
+            rec={rec}
+            record={record}
+            canEdit={canEdit}
+            saving={saving === key}
+            onChange={async (next) => (record ? save(key, next) : (setDraft(key, next), true))}
+            onCommit={() => commit(key, rec)}
+            onDiscard={() => setDraft(key, undefined)}
+          />
+        );
+      } else {
+        const locked = status[i] === "locked";
+        meta = locked ? `Available after ${prev}` : "Not yet recorded";
+        content = <p className={`${PANEL} text-[13px] text-brand-muted`}>{locked ? `Available after ${prev}.` : "This stage hasn't been recorded yet."}</p>;
+      }
+      return (
+        <section key={key} ref={(el) => { slideRefs.current[i] = el; }} aria-label={m.name} className="min-w-0 flex-[0_0_100%]">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 pt-4 sm:hidden">
+            <div>
+              <h3 className="text-base font-bold text-brand-primary">{m.name}</h3>
+              <p className="mt-0.5 text-[12.5px] text-brand-muted">{meta}</p>
+            </div>
+            {badge && <Badge {...badge} className="inline-flex" />}
+          </div>
+          {content}
+        </section>
+      );
+    });
+
+    body = (
+      <>
+        <div ref={bandRef} className="relative rounded-t-2xl border-b border-brand-border/40 bg-[#fbfcfe]">
+          <ol aria-label="Stages" className="m-0 grid list-none grid-cols-3 px-1 pt-1 sm:px-2 sm:pt-1.5">{steps}</ol>
+          <span ref={indRef} aria-hidden className={`pointer-events-none absolute -bottom-px left-0 h-[3px] w-0 rounded-t-[3px] bg-brand-primary transition-[transform,width] duration-[380ms] ${EASE} motion-reduce:transition-none`} />
+        </div>
+        <div ref={windowRef} className={`overflow-hidden transition-[height] duration-[420ms] ${EASE} motion-reduce:transition-none`}>
+          <div className={`flex items-start transition-transform duration-[420ms] ${EASE} motion-reduce:transition-none`} style={{ transform: `translateX(-${STAGES.findIndex((s) => s.key === sel) * 100}%)` }}>
+            {slides}
+          </div>
+        </div>
+      </>
+    );
   }
 
   return (
