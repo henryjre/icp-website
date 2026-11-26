@@ -339,6 +339,12 @@ export interface ElementStagesDTO {
   allowed: Record<StageType, { canSave: boolean; canDelete: boolean }>;
 }
 
+export interface SummarySheetDTO {
+  title: string;
+  header: [string, string][];
+  sections: { title: string; fields: [string, string][]; columns: string[]; rows: string[][]; emptyText: string | null }[];
+}
+
 export interface UploadedStageFileDTO {
   s3Key: string;
   name: string;

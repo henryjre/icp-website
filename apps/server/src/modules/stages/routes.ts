@@ -9,6 +9,8 @@ import { roleGuard } from "../../middleware/roleGuard.js";
 import { HttpError } from "../../utils/httpError.js";
 import { createPresignedUploadUrl, removeObject } from "../../lib/s3.js";
 import { env } from "../../config/env.js";
+import { buildSummarySheet } from "./summary.js";
+import { toXlsxBuffer } from "./xlsx.js";
 import { mapStageRecord } from "../_shared/mappers.js";
 import { elementIdParamSchema } from "../documents/schemas.js";
 import {
@@ -98,6 +100,36 @@ elementsStagesRouter.get(
     ) as Record<StageType, { canSave: boolean; canDelete: boolean }>;
 
     return res.json({ records: mapped, allowed });
+  }),
+);
+
+const summaryInclude = { inspection: true, receiving: true, install: true, photos: true } satisfies Prisma.StageRecordInclude;
+
+async function loadSummary(elementId: string) {
+  const element = await prisma.element.findUnique({ where: { id: elementId }, include: { project: true } });
+  if (!element) throw new HttpError(404, "Element not found");
+  const records = await prisma.stageRecord.findMany({ where: { elementId }, include: summaryInclude });
+  return { element, sheet: buildSummarySheet(element, records, new Date()) };
+}
+
+elementsStagesRouter.get(
+  "/:elementId/stages/summary",
+  optionalAuthGuard,
+  asyncHandler(async (req, res) => {
+    const { elementId } = elementIdParamSchema.parse(req.params);
+    return res.json((await loadSummary(elementId)).sheet);
+  }),
+);
+
+elementsStagesRouter.get(
+  "/:elementId/stages/summary.xlsx",
+  optionalAuthGuard,
+  asyncHandler(async (req, res) => {
+    const { elementId } = elementIdParamSchema.parse(req.params);
+    const { element, sheet } = await loadSummary(elementId);
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${sanitizeName(element.serialNumber ?? element.name)}-summary.xlsx"`);
+    return res.send(await toXlsxBuffer(sheet));
   }),
 );
 
