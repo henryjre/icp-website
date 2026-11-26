@@ -19,7 +19,7 @@ export type ActivityType =
   | "comment"
   | "delivered";
 
-export type DocumentCategory = "TEST_RESULT" | "PLAN" | "PROJECT_GENERAL" | "PROJECT_PLAN";
+export type DocumentCategory = "TEST_RESULT" | "PLAN" | "PROJECT_GENERAL" | "PROJECT_PLAN" | "INSPECTION_SHEET" | "DELIVERY_RECEIPT";
 
 export type DocumentType = "PDF" | "DOCX" | "XLSX" | "DWG" | "DXF" | "OTHER";
 

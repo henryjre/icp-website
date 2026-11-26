@@ -1,3 +1,6 @@
+import type { Prisma, StagePhoto } from "@prisma/client";
+import type { StagePhotoDTO, StageRecordDTO } from "@icp/shared";
+import { createPresignedDownloadUrl } from "../../lib/s3.js";
 import type {
   Activity,
   Document,
@@ -177,5 +180,69 @@ export function mapProjectDetail(project: ProjectRecord, elementSummary?: Projec
     elementSummary: summary,
     projectDocuments: docs.map(mapDocument),
     activityHistory: activities.map(mapActivity),
+  };
+}
+
+type StageRecordFull = Prisma.StageRecordGetPayload<{
+  include: {
+    updatedBy: true;
+    document: { include: { uploadedBy: true } };
+    inspection: { include: { photos: true } };
+    receiving: true;
+    install: true;
+    photos: true;
+  };
+}>;
+
+export async function mapStageRecord(record: StageRecordFull): Promise<StageRecordDTO> {
+  const photo = async (p: StagePhoto): Promise<StagePhotoDTO> => ({
+    id: p.id,
+    name: p.name,
+    mimeType: p.mimeType,
+    sizeBytes: p.sizeBytes,
+    url: await createPresignedDownloadUrl(p.s3Key),
+  });
+  const bySort = <T extends { sortOrder: number }>(items: T[]) => [...items].sort((a, b) => a.sortOrder - b.sortOrder);
+  const byCreated = (items: StagePhoto[]) => [...items].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+  const rows =
+    record.stage === "PRE_DELIVERY_INSPECTION"
+      ? await Promise.all(
+          bySort(record.inspection).map(async (row) => ({
+            id: row.id,
+            batch: row.batch,
+            quantity: row.quantity,
+            result: row.result,
+            observedDamage: row.observedDamage,
+            repairDate: row.repairDate ? toDateOnly(row.repairDate) : null,
+            repairPhotos: await Promise.all(byCreated(row.photos).map(photo)),
+          })),
+        )
+      : record.stage === "DELIVERY_RECEIVING"
+        ? bySort(record.receiving).map((r) => ({
+            id: r.id,
+            batch: r.batch,
+            quantity: r.quantity,
+            result: r.result,
+            remarks: r.remarks,
+          }))
+        : bySort(record.install).map((r) => ({
+            id: r.id,
+            batch: r.batch,
+            catchBasinNumber: r.catchBasinNumber,
+            direction: r.direction,
+            isEndPart: r.isEndPart,
+            remarks: r.remarks,
+          }));
+
+  return {
+    stage: record.stage,
+    date: toDateOnly(record.date),
+    personName: record.personName,
+    document: record.document ? mapDocument(record.document) : null,
+    photos: await Promise.all(byCreated(record.photos).map(photo)),
+    rows,
+    updatedBy: record.updatedBy.email,
+    updatedAt: record.updatedAt.toISOString(),
   };
 }
