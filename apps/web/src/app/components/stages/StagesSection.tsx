@@ -256,7 +256,7 @@ export function StagesSection({ elementId, elementBatch, fileBase, canEdit, head
           <span ref={indRef} aria-hidden className={`pointer-events-none absolute -bottom-px left-0 h-[3px] w-0 rounded-t-[3px] bg-brand-primary transition-[transform,width] duration-[380ms] ${EASE} motion-reduce:transition-none`} />
         </div>
         <div ref={windowRef} className={`overflow-hidden transition-[height] duration-[420ms] ${EASE} motion-reduce:transition-none`}>
-          <div className={`flex items-start transition-transform duration-[420ms] ${EASE} motion-reduce:transition-none`} style={{ transform: `translateX(-${STAGES.findIndex((s) => s.key === sel) * 100}%)` }}>
+          <div className={`flex items-start transition-transform duration-[420ms] ${EASE} motion-reduce:transition-none`} style={{ transform: `translateX(-${idx * 100}%)` }}>
             {slides}
           </div>
         </div>
