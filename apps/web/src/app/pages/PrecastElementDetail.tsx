@@ -1038,6 +1038,7 @@ export function PrecastElementDetail() {
           <StagesSection
             elementId={element.id}
             elementBatch={element.batch?.toString() ?? ""}
+            fileBase={element.serialNumber || element.name}
             canEdit={canEdit}
             onStatusChange={(status) => setElement((prev) => (prev ? { ...prev, status } : prev))}
           />

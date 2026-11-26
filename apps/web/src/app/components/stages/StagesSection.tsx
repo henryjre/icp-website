@@ -7,6 +7,7 @@ import type { SlidingSectionTab } from "../SlidingSectionTabs";
 import { InspectionForm } from "./InspectionForm";
 import { InstallationForm } from "./InstallationForm";
 import { ReceivingForm } from "./ReceivingForm";
+import { SummaryPreview } from "./SummaryPreview";
 import { errorMessage } from "./UploadFields";
 
 export interface StageFormProps {
@@ -37,11 +38,12 @@ const FORMS = { PRE_DELIVERY_INSPECTION: InspectionForm, DELIVERY_RECEIVING: Rec
 interface Props {
   elementId: string;
   elementBatch: string;
+  fileBase: string;
   canEdit: boolean;
   onStatusChange: (status: ElementStatus) => void;
 }
 
-export function StagesSection({ elementId, elementBatch, canEdit, onStatusChange }: Props) {
+export function StagesSection({ elementId, elementBatch, fileBase, canEdit, onStatusChange }: Props) {
   const [data, setData] = useState<ElementStagesDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("PRE_DELIVERY_INSPECTION");
@@ -70,7 +72,7 @@ export function StagesSection({ elementId, elementBatch, canEdit, onStatusChange
   let body;
   if (error) body = <p className="text-sm text-red-600">{error}</p>;
   else if (!data) body = <p className="text-sm text-brand-muted">Loading...</p>;
-  else if (tab === "SUMMARY") body = <p className="text-sm text-brand-muted">Summary sheet coming soon.</p>;
+  else if (tab === "SUMMARY") body = <SummaryPreview elementId={elementId} fileBase={fileBase} />;
   else {
     const record = data.records[tab];
     const { canSave, canDelete } = data.allowed[tab];
