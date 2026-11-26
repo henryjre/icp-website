@@ -103,8 +103,10 @@ export interface ProjectListItemDTO {
 
 export interface ProjectElementSummaryDTO {
   total: number;
-  delivered: number;
   casted: number;
+  inspected: number;
+  received: number;
+  installed: number;
 }
 
 export interface ProjectElementBatchSummaryDTO {
@@ -112,8 +114,10 @@ export interface ProjectElementBatchSummaryDTO {
   batch: number | null;
   label: string;
   total: number;
-  delivered: number;
   casted: number;
+  inspected: number;
+  received: number;
+  installed: number;
 }
 
 export interface ProjectDTO extends Omit<ProjectListItemDTO, "elements"> {
@@ -255,7 +259,6 @@ export interface UpdateElementRequestDTO {
   serialNumber?: string;
   name?: string;
   location?: string;
-  status?: ElementStatus;
   castingDate?: string;
 }
 
@@ -264,7 +267,6 @@ export interface CreateElementRequestDTO {
   serialNumber: string;
   name: string;
   location: string;
-  status: ElementStatus;
   castingDate: string;
 }
 

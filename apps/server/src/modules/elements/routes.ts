@@ -43,7 +43,7 @@ elementsRouter.get(
       page: number;
       pageSize: number;
       batch?: number | "unassigned";
-      status?: "Casted" | "Delivered" | "Inspected" | "Received" | "Installed";
+      status?: "Casted" | "Inspected" | "Received" | "Installed";
       search?: string;
     };
     const project = await prisma.project.findUnique({
@@ -58,7 +58,8 @@ elementsRouter.get(
     const where: Prisma.ElementWhereInput = {
       projectId: req.params.projectId,
       ...(batch === "unassigned" ? { batch: null } : batch !== undefined ? { batch } : {}),
-      ...(status ? { status } : {}),
+      // legacy Delivered rows count as Received
+      ...(status ? { status: status === "Received" ? { in: ["Received", "Delivered"] } : status } : {}),
       ...(search
         ? {
             OR: [
@@ -107,13 +108,15 @@ elementsRouter.get(
       orderBy: { batch: "asc" },
     });
 
-    const summaries = new Map<number | null, { batch: number | null; total: number; delivered: number; casted: number }>();
+    const summaries = new Map<number | null, { batch: number | null; total: number; casted: number; inspected: number; received: number; installed: number }>();
     for (const group of groups) {
-      const current = summaries.get(group.batch) ?? { batch: group.batch, total: 0, delivered: 0, casted: 0 };
+      const current = summaries.get(group.batch) ?? { batch: group.batch, total: 0, casted: 0, inspected: 0, received: 0, installed: 0 };
       const count = group._count._all;
       current.total += count;
-      if (group.status === "Delivered") current.delivered += count;
       if (group.status === "Casted") current.casted += count;
+      if (group.status === "Inspected") current.inspected += count;
+      if (group.status === "Received" || group.status === "Delivered") current.received += count;
+      if (group.status === "Installed") current.installed += count;
       summaries.set(group.batch, current);
     }
 
@@ -210,7 +213,7 @@ elementsRouter.post(
             serialNumber: payload.serialNumber,
             name: payload.name,
             location: payload.location,
-            status: payload.status,
+            status: "Casted",
             castingDate: new Date(payload.castingDate),
             createdById: req.user!.id,
             shortToken: "",
@@ -331,9 +334,6 @@ elementsRouter.patch(
     if (payload.location !== undefined && payload.location !== existing.location) {
       changes.push(`Location: "${existing.location}" -> "${payload.location}"`);
     }
-    if (payload.status !== undefined && payload.status !== existing.status) {
-      changes.push(`Status: ${existing.status} -> ${payload.status}`);
-    }
     if (payload.castingDate !== undefined) {
       const before = toDateValue(existing.castingDate);
       if (payload.castingDate !== before) {
@@ -350,7 +350,6 @@ elementsRouter.patch(
           ...(payload.serialNumber !== undefined ? { serialNumber: payload.serialNumber } : {}),
           ...(payload.name !== undefined ? { name: payload.name } : {}),
           ...(payload.location !== undefined ? { location: payload.location } : {}),
-          ...(payload.status !== undefined ? { status: payload.status } : {}),
           ...(payload.castingDate !== undefined ? { castingDate: new Date(payload.castingDate) } : {}),
         },
         include: {

@@ -11,7 +11,7 @@ import {
   thumbnailUploadBodySchema,
   updateProjectBodySchema,
 } from "./schemas.js";
-import { mapProjectDetail, mapProjectListItem } from "../_shared/mappers.js";
+import { mapProjectDetail, mapProjectListItem, summarizeStatuses } from "../_shared/mappers.js";
 import { HttpError } from "../../utils/httpError.js";
 import { createPresignedUploadUrl, createPublicObjectUrl, removeObject, withS3EnvironmentRoot } from "../../lib/s3.js";
 import { env } from "../../config/env.js";
@@ -91,7 +91,7 @@ projectsRouter.get(
   optionalAuthGuard,
   validate({ params: projectIdParamSchema }),
   asyncHandler(async (req, res) => {
-    const [project, totalElements, deliveredElements, castedElements] = await Promise.all([
+    const [project, totalElements, statusGroups] = await Promise.all([
       prisma.project.findUnique({
         where: { id: req.params.projectId },
         include: {
@@ -108,8 +108,7 @@ projectsRouter.get(
         },
       }),
       prisma.element.count({ where: { projectId: req.params.projectId } }),
-      prisma.element.count({ where: { projectId: req.params.projectId, status: "Delivered" } }),
-      prisma.element.count({ where: { projectId: req.params.projectId, status: "Casted" } }),
+      prisma.element.groupBy({ by: ["status"], where: { projectId: req.params.projectId }, _count: { _all: true } }),
     ]);
 
     if (!project) {
@@ -127,8 +126,7 @@ projectsRouter.get(
     return res.json({
       project: mapProjectDetail(safeProject, {
         total: totalElements,
-        delivered: deliveredElements,
-        casted: castedElements,
+        ...summarizeStatuses(statusGroups.map((g) => ({ status: g.status, count: g._count._all }))),
       }),
     });
   }),

@@ -260,7 +260,7 @@ export const apiClient = {
     page?: number;
     pageSize?: number;
     batch?: number | "unassigned";
-    status?: "Casted" | "Delivered";
+    status?: ElementStatus;
     search?: string;
   } = {}): Promise<PageResponse<PrecastElementListItemDTO>> {
     const query = new URLSearchParams();

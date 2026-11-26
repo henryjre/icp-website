@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLoaderData, useParams, NavLink, useSearchParams } from "react-router";
-import type { PrecastElementListItemDTO, ProjectDTO, ProjectElementBatchSummaryDTO } from "@icp/shared";
+import type { ElementStatus, PrecastElementListItemDTO, ProjectDTO, ProjectElementBatchSummaryDTO } from "@icp/shared";
 import { Building2, Calendar, MapPin, ArrowRight, Layers, Search } from "lucide-react";
 import { PageBreadcrumb } from "../components/PageBreadcrumb";
 import { Paginator } from "../components/Paginator";
 import { apiClient, ApiClientError } from "../lib/api/client";
+import { ELEMENT_STATUSES, STATUS_STYLE } from "../lib/elementStatus";
 
 const PAGE_SIZE = 50;
 
@@ -21,7 +22,7 @@ export function ProjectBatchDetail() {
 
   const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
   const statusParam = searchParams.get("status");
-  const status = statusParam === "Casted" || statusParam === "Delivered" ? statusParam : undefined;
+  const status = ELEMENT_STATUSES.find((st) => st === statusParam);
   const search = searchParams.get("search") ?? "";
   const batchFilter = batchParam === "unassigned" ? "unassigned" : Number(batchParam);
   const invalidBatch = batchParam !== "unassigned" && Number.isNaN(batchFilter as number);
@@ -56,7 +57,7 @@ export function ProjectBatchDetail() {
     void run();
   }, [project, batchParam, batchFilter, invalidBatch, page, status, search]);
 
-  const updateFilters = (next: { page?: number; status?: "Casted" | "Delivered" | ""; search?: string }) => {
+  const updateFilters = (next: { page?: number; status?: ElementStatus | ""; search?: string }) => {
     const params = new URLSearchParams(searchParams);
     if (next.page !== undefined) {
       if (next.page <= 1) params.delete("page");
@@ -90,7 +91,7 @@ export function ProjectBatchDetail() {
     );
   }
 
-  const deliveredCount = summary?.delivered ?? items.filter((item) => item.status === "Delivered").length;
+  const installedCount = summary?.installed ?? items.filter((item) => item.status === "Installed").length;
   const displayedTotal = summary?.total ?? total;
 
   return (
@@ -120,8 +121,8 @@ export function ProjectBatchDetail() {
             <div className="text-brand-primary font-bold text-xl">{displayedTotal}</div>
           </div>
           <div className="px-5 py-4">
-            <div className="text-brand-muted text-[11px] font-medium uppercase tracking-wider mb-1">Delivered</div>
-            <div className="text-brand-primary font-bold text-xl">{deliveredCount}</div>
+            <div className="text-brand-muted text-[11px] font-medium uppercase tracking-wider mb-1">Installed</div>
+            <div className="text-brand-primary font-bold text-xl">{installedCount}</div>
           </div>
         </div>
 
@@ -140,12 +141,13 @@ export function ProjectBatchDetail() {
           </label>
           <select
             value={status ?? ""}
-            onChange={(event) => updateFilters({ status: event.target.value as "Casted" | "Delivered" | "" })}
+            onChange={(event) => updateFilters({ status: event.target.value as ElementStatus | "" })}
             className="min-h-11 rounded-xl border border-brand-border bg-white px-4 text-sm text-brand-primary outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20"
           >
             <option value="">All statuses</option>
-            <option value="Casted">Casted</option>
-            <option value="Delivered">Delivered</option>
+            {ELEMENT_STATUSES.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
           </select>
         </div>
 
@@ -174,10 +176,10 @@ export function ProjectBatchDetail() {
                   to={`/projects/${project.projectCode}/e/${el.shortToken}`}
                   className="group block bg-white border border-brand-border/50 rounded-2xl p-4 sm:p-5 hover:shadow-md hover:border-brand-secondary/40 hover:-translate-y-0.5 transition-all"
                 >
-                  <div className={`w-full h-0.5 rounded-full mb-4 ${el.status === "Delivered" ? "bg-green-400" : "bg-brand-secondary"}`} />
+                  <div className={`w-full h-0.5 rounded-full mb-4 ${STATUS_STYLE[el.status].bar}`} />
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <h4 className="text-brand-primary text-sm font-bold leading-snug">{el.name}</h4>
-                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${el.status === "Delivered" ? "bg-green-100 text-green-700" : "bg-brand-highlight text-brand-secondary"}`}>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold shrink-0 ${STATUS_STYLE[el.status].badge}`}>
                       {el.status}
                     </span>
                   </div>

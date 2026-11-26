@@ -40,9 +40,26 @@ export type ProjectRecord = Project & {
 
 export type ProjectElementSummary = {
   total: number;
-  delivered: number;
   casted: number;
+  inspected: number;
+  received: number;
+  installed: number;
 };
+
+// A stored legacy "Delivered" counts as received.
+export function summarizeStatuses(rows: { status: string; count: number }[]) {
+  const sum = (...s: string[]) => rows.filter((r) => s.includes(r.status)).reduce((n, r) => n + r.count, 0);
+  return {
+    casted: sum("Casted"),
+    inspected: sum("Inspected"),
+    received: sum("Received", "Delivered"),
+    installed: sum("Installed"),
+  };
+}
+
+function summarizeElements(elements: { status: string }[]) {
+  return summarizeStatuses(elements.map((e) => ({ status: e.status, count: 1 })));
+}
 
 function normalizeActivityType(type: ActivityType):
   | "created"
@@ -150,8 +167,7 @@ export function mapProjectListItem(project: ProjectRecord) {
     client: project.clientName,
     elementSummary: {
       total,
-      delivered: elements.filter((element) => element.status === "Delivered").length,
-      casted: elements.filter((element) => element.status === "Casted").length,
+      ...summarizeElements(elements),
     },
     elements: elements.map((element) => mapElementListItem(element, project.name)),
   };
@@ -163,8 +179,7 @@ export function mapProjectDetail(project: ProjectRecord, elementSummary?: Projec
   const activities = project.activities ?? [];
   const summary = elementSummary ?? {
     total: elements.length,
-    delivered: elements.filter((element) => element.status === "Delivered").length,
-    casted: elements.filter((element) => element.status === "Casted").length,
+    ...summarizeElements(elements),
   };
 
   return {

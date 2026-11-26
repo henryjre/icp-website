@@ -52,6 +52,8 @@ import {
   VIEWPORT,
 } from "../lib/animations";
 
+import { STATUS_STYLE } from "../lib/elementStatus";
+
 const DocumentViewer = React.lazy(() => import("../components/DocumentViewer").then((module) => ({ default: module.DocumentViewer })));
 
 // ─── Activity styles ─────────────────────────────────────────────────────────
@@ -323,7 +325,6 @@ export function PrecastElementDetail() {
     serialNumber: loaderElement?.serialNumber ?? "",
     name: loaderElement?.name ?? "",
     location: loaderElement?.location ?? "",
-    status: loaderElement?.status ?? "Casted",
     castingDate: loaderElement?.castingDate ?? "",
   }));
 
@@ -439,7 +440,6 @@ export function PrecastElementDetail() {
         serialNumber: loaderElement.serialNumber ?? "",
         name: loaderElement.name,
         location: loaderElement.location,
-        status: loaderElement.status,
         castingDate: loaderElement.castingDate,
       }));
     }
@@ -532,7 +532,7 @@ export function PrecastElementDetail() {
     );
   }
 
-  const isDelivered = element.status === "Delivered";
+  const StatusIcon = element.status === "Installed" ? CheckCircle2 : Clock;
 
   const visibleTestResults = useMemo(
     () => testResults.filter((doc) => !doc.isConfidential || canViewConfidential),
@@ -570,7 +570,6 @@ export function PrecastElementDetail() {
         ...(hasBatch ? { batch: Number(batchValue), serialNumber: serialNumberValue } : {}),
         name: form.name,
         location: form.location,
-        status: form.status as "Casted" | "Delivered",
         castingDate: form.castingDate,
       });
       setElement(await apiClient.getElement(resolvedProjectId, resolvedElementId));
@@ -588,7 +587,6 @@ export function PrecastElementDetail() {
       serialNumber: element.serialNumber ?? "",
       name: element.name,
       location: element.location,
-      status: element.status,
       castingDate: element.castingDate,
     });
   };
@@ -801,10 +799,8 @@ export function PrecastElementDetail() {
               className="flex flex-wrap items-center gap-2 mb-3"
               variants={shouldReduceMotion ? undefined : heroItemVariants}
             >
-              <span className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full font-semibold ${
-                isDelivered ? "bg-green-500/90 text-white" : "bg-brand-secondary/90 text-white"
-              }`}>
-                {isDelivered ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+              <span className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full font-semibold ${STATUS_STYLE[element.status].bar} text-white`}>
+                <StatusIcon className="w-3 h-3" />
                 {element.status}
               </span>
               <span className="text-[11px] text-white/60 font-mono tracking-wider bg-white/10 px-2.5 py-1 rounded-full">
@@ -852,7 +848,7 @@ export function PrecastElementDetail() {
           transition={{ duration: 0.45, ease: EASE_STRUCTURAL, delay: 0.3 }}
         >
           {[
-            { label: "Status", value: element.status, icon: isDelivered ? CheckCircle2 : Clock, accent: isDelivered ? "text-green-700" : "text-brand-secondary" },
+            { label: "Status", value: element.status, icon: StatusIcon, accent: element.status === "Installed" ? "text-green-700" : "text-brand-secondary" },
             { label: "Batch / Serial", value: element.batch != null && element.serialNumber != null ? `Batch ${element.batch} · ${element.serialNumber}` : "Unassigned", icon: FileText, accent: null },
             { label: "Casting Date", value: new Date(element.castingDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), icon: Calendar, accent: null },
             { label: "Location", value: element.location, icon: MapPin, accent: null },
@@ -946,12 +942,6 @@ export function PrecastElementDetail() {
                   <EditField label="Location">
                     <input type="text" value={form.location} onChange={(e) => setForm((s) => ({ ...s, location: e.target.value }))} className={inputCls} />
                   </EditField>
-                  <EditField label="Status">
-                    <select className={inputCls} value={form.status} onChange={(e) => setForm((s) => ({ ...s, status: e.target.value as "Casted" | "Delivered" }))}>
-                      <option value="Casted">Casted</option>
-                      <option value="Delivered">Delivered</option>
-                    </select>
-                  </EditField>
                   <EditField label="Casting Date">
                     <input type="date" value={form.castingDate} onChange={(e) => setForm((s) => ({ ...s, castingDate: e.target.value }))} className={inputCls} />
                   </EditField>
@@ -990,8 +980,8 @@ export function PrecastElementDetail() {
                     {
                       label: "Status",
                       value: element.status,
-                      icon: isDelivered ? CheckCircle2 : Clock,
-                      badge: isDelivered ? "bg-green-100 text-green-700" : "bg-brand-highlight text-brand-secondary",
+                      icon: StatusIcon,
+                      badge: STATUS_STYLE[element.status].badge,
                     },
                     {
                       label: "Casting Date",

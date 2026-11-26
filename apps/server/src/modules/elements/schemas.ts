@@ -13,7 +13,7 @@ export const elementListQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(100).default(50),
   batch: z.union([z.coerce.number().int().positive(), z.literal("unassigned")]).optional(),
-  status: z.enum(["Casted", "Delivered"]).optional(),
+  status: z.enum(["Casted", "Inspected", "Received", "Installed"]).optional(),
   search: z.string().trim().max(100).optional(),
 });
 
@@ -22,7 +22,6 @@ export const createElementBodySchema = z.object({
   serialNumber: z.string().trim().min(1).max(64).regex(/^\d+(?:-\d+)*$/, "Serial number must contain digits separated by single hyphens"),
   name: z.string().min(1),
   location: z.string().min(1),
-  status: z.enum(["Casted", "Delivered"]),
   castingDate: z.string().date(),
 });
 

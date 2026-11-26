@@ -54,6 +54,8 @@ import {
   transitionFast,
 } from "../lib/animations";
 
+import { ELEMENT_STATUSES, STATUS_STYLE } from "../lib/elementStatus";
+
 const PlanViewer = React.lazy(() => import("../components/PlanViewer").then((module) => ({ default: module.PlanViewer })));
 const DocumentViewer = React.lazy(() => import("../components/DocumentViewer").then((module) => ({ default: module.DocumentViewer })));
 
@@ -97,7 +99,6 @@ const EMPTY_CREATE_FORM: CreateElementRequestDTO = {
   serialNumber: "",
   name: "",
   location: "",
-  status: "Casted",
   castingDate: new Date().toISOString().slice(0, 10),
 };
 
@@ -965,7 +966,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
               {batchSummaries.map((batch) => {
-                const allDelivered = batch.casted === 0;
+                const allInstalled = batch.installed === batch.total;
                 return (
                   <NavLink
                     key={batch.key}
@@ -973,8 +974,8 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                     className="group block bg-white border border-brand-border/50 rounded-2xl p-4 sm:p-5 hover:shadow-md hover:border-brand-secondary/40 hover:-translate-y-0.5 transition-all"
                   >
                     <div className="flex items-center gap-3 mb-4">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${allDelivered ? "bg-green-100" : "bg-brand-soft"}`}>
-                        <Layers className={`w-5 h-5 ${allDelivered ? "text-green-600" : "text-brand-secondary"}`} />
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${allInstalled ? "bg-green-100" : "bg-brand-soft"}`}>
+                        <Layers className={`w-5 h-5 ${allInstalled ? "text-green-600" : "text-brand-secondary"}`} />
                       </div>
                       <div className="min-w-0">
                         <h4 className="text-brand-primary text-sm font-bold leading-snug">{batch.label}</h4>
@@ -982,16 +983,14 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                       </div>
                     </div>
                     <div className="flex gap-2 flex-wrap mb-4">
-                      {batch.delivered > 0 && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-green-100 text-green-700">
-                          {batch.delivered} delivered
-                        </span>
-                      )}
-                      {batch.casted > 0 && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-brand-highlight text-brand-secondary">
-                          {batch.casted} casted
-                        </span>
-                      )}
+                      {ELEMENT_STATUSES.map((st) => {
+                        const n = batch[st.toLowerCase() as "casted" | "inspected" | "received" | "installed"];
+                        return n > 0 ? (
+                          <span key={st} className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${STATUS_STYLE[st].badge}`}>
+                            {n} {st.toLowerCase()}
+                          </span>
+                        ) : null;
+                      })}
                     </div>
                     <div className="flex items-center gap-1 text-brand-secondary text-xs font-medium group-hover:gap-2 transition-all pt-3 border-t border-brand-border/40">
                       View Elements <ArrowRight className="w-3.5 h-3.5" />
@@ -1414,17 +1413,6 @@ function CreateElementDialog({
                 </div>
                 {field("Element Name", "name")}
                 {field("Location", "location")}
-                <div>
-                  <label className="text-xs text-brand-muted uppercase tracking-wider font-medium">Status</label>
-                  <select
-                    className={inputCls}
-                    value={createForm.status}
-                    onChange={(e) => setCreateForm((s) => ({ ...s, status: e.target.value as "Casted" | "Delivered" }))}
-                  >
-                    <option value="Casted">Casted</option>
-                    <option value="Delivered">Delivered</option>
-                  </select>
-                </div>
                 {field("Casting Date", "castingDate", "date")}
               </div>
             </div>
