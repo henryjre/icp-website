@@ -29,6 +29,7 @@ import { QRCodeDisplay } from "../components/QRCodeDisplay";
 import { Modal } from "../components/Modal";
 import { MobileQrScanner } from "../components/MobileQrScanner";
 import { SlidingSectionTabs } from "../components/SlidingSectionTabs";
+import { StagesSection } from "../components/stages/StagesSection";
 import { PageBreadcrumb } from "../components/PageBreadcrumb";
 import { apiClient, ApiClientError } from "../lib/api/client";
 import { clearDraft, getDraft, setDraft } from "../lib/drafts/store";
@@ -1028,6 +1029,18 @@ export function PrecastElementDetail() {
               </div>
             </div>
           </div>
+        </section>
+
+        {/* ── Section: Stage Records ────────────────────────────────────── */}
+        <section>
+          <SectionHeading icon={Layers} label="Stage Records" />
+          <p className="text-brand-muted text-sm mt-1 mb-4">Pre-delivery inspection, delivery receiving and installation.</p>
+          <StagesSection
+            elementId={element.id}
+            elementBatch={element.batch?.toString() ?? ""}
+            canEdit={canEdit}
+            onStatusChange={(status) => setElement((prev) => (prev ? { ...prev, status } : prev))}
+          />
         </section>
 
         {/* ── Section: Progress Details ─────────────────────────────────── */}
