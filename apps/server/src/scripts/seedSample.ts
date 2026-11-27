@@ -7,7 +7,7 @@ import { hashPassword } from "../lib/password.js";
 import { toBase62 } from "../utils/base62.js";
 
 const SAMPLE_PASSWORD = "Sample123!"; // local demo accounts only
-const PROJECTS = ["Marikina Drainage Improvement", "Pasig Riverside Catch Basins"];
+const PROJECTS = ["Marikina Drainage Improvement", "Pasig Riverside Catch Basins", "Quezon City Drainage Program"];
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 
 async function upsertUser(email: string, fullName: string, role: "admin" | "editor" | "client") {
@@ -102,6 +102,32 @@ const SAMPLE: { name: string; location: string; client: string; started: string;
       // Delivered before the stage records feature existed: no records, stored with the legacy status.
       { batch: 1, serial: "PRC-CB-003", name: "Catch Basin Body", location: "C. Raymundo Ave.", cast: "2026-04-03", stages: [], legacyDelivered: true },
     ],
+  },
+  {
+    // Large project for exercising batch pagination and search: 200 batches, 1–3 elements each, mixed stages.
+    name: PROJECTS[2],
+    location: "Quezon City, Metro Manila",
+    client: "Quezon City Engineering Department",
+    started: "2026-01-05",
+    status: "Ongoing",
+    elements: Array.from({ length: 200 }, (_, i) => i + 1).flatMap((b) => {
+      const day = (offset: number) => new Date(Date.UTC(2026, 0, 10 + b + offset)).toISOString().slice(0, 10);
+      const tag = `B${b}`;
+      const progress = b % 4; // 0 casted, 1 inspected, 2 received, 3 installed
+      const stages: StageSeed[] = [
+        ...(progress >= 1 ? [inspected(day(10), [[tag, 6]])] : []),
+        ...(progress >= 2 ? [received(day(14), [[tag, 6]])] : []),
+        ...(progress >= 3 ? [installed(day(20), tag, b * 2)] : []),
+      ];
+      return Array.from({ length: 1 + (b % 3) }, (_, j): ElementSeed => ({
+        batch: b,
+        serial: `QCD-${String(b).padStart(3, "0")}-${j + 1}`,
+        name: ["Catch Basin Cover", "Catch Basin Body", "Precast Pipe 910 mm"][j],
+        location: ["Commonwealth Ave.", "Katipunan Ave.", "E. Rodriguez Sr. Ave.", "Quezon Ave."][b % 4],
+        cast: day(0),
+        stages,
+      }));
+    }),
   },
 ];
 

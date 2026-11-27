@@ -117,6 +117,7 @@ model User {
   inviteUses          InviteUse[]
   createdStageRecords StageRecord[]        @relation("StageRecordCreator")
   updatedStageRecords StageRecord[]        @relation("StageRecordUpdater")
+  clientProjects      Project[]            @relation("ProjectClients")
 }
 
 model PasswordResetToken {
@@ -202,6 +203,8 @@ model Project {
   progressUpdates ProgressUpdate[]
   activities      Activity[]
   stageRecords    StageRecord[]
+  // Users allowed to create/edit/delete this project's stage records, on top of admins and editors.
+  clients         User[]           @relation("ProjectClients")
 }
 
 model Element {

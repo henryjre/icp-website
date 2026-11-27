@@ -5,7 +5,7 @@ import { prisma } from "../../lib/prisma.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { optionalAuthGuard } from "../../middleware/optionalAuthGuard.js";
 import { authGuard } from "../../middleware/authGuard.js";
-import { roleGuard } from "../../middleware/roleGuard.js";
+import { assertCanEditProjectStages, canEditProjectStages } from "../_shared/permissions.js";
 import { HttpError } from "../../utils/httpError.js";
 import { createPresignedUploadUrl, removeObject } from "../../lib/s3.js";
 import { env } from "../../config/env.js";
@@ -99,7 +99,7 @@ elementsStagesRouter.get(
       ]),
     ) as Record<StageType, { canSave: boolean; canDelete: boolean }>;
 
-    return res.json({ records: mapped, allowed });
+    return res.json({ records: mapped, allowed, canEdit: await canEditProjectStages(req.user, element.projectId) });
   }),
 );
 
@@ -136,14 +136,14 @@ elementsStagesRouter.get(
 elementsStagesRouter.post(
   "/:elementId/stages/upload-url",
   authGuard,
-  roleGuard("admin", "editor"),
   asyncHandler(async (req, res) => {
     const { elementId } = elementIdParamSchema.parse(req.params);
+    const element = await loadElement(elementId);
+    await assertCanEditProjectStages(req.user, element.projectId);
     const { fileName, mimeType, kind } = stageUploadUrlBodySchema.parse(req.body);
     if (kind === "pdf" ? mimeType !== "application/pdf" : !mimeType.startsWith("image/")) {
       throw new HttpError(400, kind === "pdf" ? "Document must be a PDF." : "Photos must be images.");
     }
-    const element = await loadElement(elementId);
     const key = `${stageKeyPrefix(element.projectId, element.shortToken)}${Date.now()}-${sanitizeName(fileName)}`;
     const uploadUrl = await createPresignedUploadUrl({ key, mimeType });
     return res.json({ uploadUrl, s3Key: key, expiresInSeconds: env.S3_PRESIGNED_EXPIRES_SECONDS });
@@ -153,11 +153,11 @@ elementsStagesRouter.post(
 elementsStagesRouter.put(
   "/:elementId/stages/:stage",
   authGuard,
-  roleGuard("admin", "editor"),
   asyncHandler(async (req, res) => {
     const { elementId, stage } = stageOnlyParams.parse(req.params);
-    const body = stageBodySchemas[stage].parse(req.body);
     const element = await loadElement(elementId);
+    await assertCanEditProjectStages(req.user, element.projectId);
+    const body = stageBodySchemas[stage].parse(req.body);
     const prefix = stageKeyPrefix(element.projectId, element.shortToken);
     const userId = req.user!.id;
 
@@ -298,10 +298,10 @@ elementsStagesRouter.put(
 elementsStagesRouter.delete(
   "/:elementId/stages/:stage",
   authGuard,
-  roleGuard("admin", "editor"),
   asyncHandler(async (req, res) => {
     const { elementId, stage } = stageOnlyParams.parse(req.params);
     const element = await loadElement(elementId);
+    await assertCanEditProjectStages(req.user, element.projectId);
 
     const { status, keys } = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "Element" WHERE "id" = ${elementId} FOR UPDATE`;

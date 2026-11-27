@@ -122,6 +122,16 @@ export interface ProjectDTO extends Omit<ProjectListItemDTO, "elements"> {
   activityHistory: ProjectActivityDTO[];
   elementSummary: ProjectElementSummaryDTO;
   projectDocuments: ProjectDocumentDTO[];
+  /** Users who may edit this project's stage records besides admins and editors. Sent to admins and editors only. */
+  clients?: UserOptionDTO[];
+}
+
+/** A user as offered in pickers (e.g. a project's client list). */
+export interface UserOptionDTO {
+  id: string;
+  fullName: string;
+  email: string;
+  role: Role | null;
 }
 
 export interface UserDTO {
@@ -339,6 +349,8 @@ export interface StageRecordDTO {
 export interface ElementStagesDTO {
   records: Partial<Record<StageType, StageRecordDTO>>;
   allowed: Record<StageType, { canSave: boolean; canDelete: boolean }>;
+  /** Whether the current viewer may create, edit or delete these records (admin, editor, or a project client). */
+  canEdit: boolean;
 }
 
 export interface SummarySheetDTO {

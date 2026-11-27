@@ -38,6 +38,7 @@ import type {
   UploadUrlResponseDTO,
   UserDTO,
   UserManagementDTO,
+  UserOptionDTO,
   UserStatus,
 } from "@icp/shared";
 import {
@@ -530,6 +531,19 @@ export const apiClient = {
       { withAuth: false },
     );
     return payload.downloadUrl;
+  },
+
+  async listUserOptions(): Promise<UserOptionDTO[]> {
+    const payload = await request<{ items: UserOptionDTO[] }>("/users/options");
+    return payload.items;
+  },
+
+  async setProjectClients(projectId: string, userIds: string[]): Promise<UserOptionDTO[]> {
+    const payload = await request<{ clients: UserOptionDTO[] }>(`/projects/${projectId}/clients`, {
+      method: "PUT",
+      body: JSON.stringify({ userIds }),
+    });
+    return payload.clients;
   },
 
   async listUsers(status: UserStatus | "All", search?: string): Promise<UserManagementDTO[]> {

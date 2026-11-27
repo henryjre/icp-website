@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 import type { PrecastElementDTO, ProgressImageDTO, ProgressUpdateDTO, ProjectActivityDTO, ProjectDocumentDTO } from "@icp/shared";
 import {
-  ChevronRight,
   FileText,
   User,
   Calendar,
@@ -1048,8 +1047,8 @@ export function PrecastElementDetail() {
             elementId={element.id}
             elementBatch={element.batch?.toString() ?? ""}
             fileBase={element.serialNumber || element.name}
-            canEdit={canEdit}
             onStatusChange={(status) => setElement((prev) => (prev ? { ...prev, status } : prev))}
+            onScan={() => setScannerOpen(true)}
           />
         </section>
 
@@ -1627,27 +1626,6 @@ export function PrecastElementDetail() {
           aria-hidden="true"
         />
       </div>
-
-      {/* ── Mobile field scanner dock ──────────────────────────────────── */}
-      <button
-        type="button"
-        onClick={() => setScannerOpen(true)}
-        aria-label="Scan QR to open another element"
-        className="group fixed left-4 right-4 z-[90] flex min-h-[68px] items-center gap-3 overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-r from-[#1a237e] to-[#10175d] p-2.5 pr-3 text-left text-white shadow-[0_14px_34px_rgba(10,16,70,0.38),0_2px_6px_rgba(10,16,70,0.24)] transition-[transform,box-shadow,background-color] active:translate-y-px active:scale-[0.985] active:shadow-[0_8px_20px_rgba(10,16,70,0.32)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary focus-visible:ring-offset-2 md:hidden"
-        style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)" }}
-      >
-        <span className="absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-[#29aae2] to-transparent" />
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-secondary text-white shadow-[0_5px_14px_rgba(41,170,226,0.3),inset_0_0_0_1px_rgba(255,255,255,0.2)]">
-          <QrCode className="h-5 w-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-bold leading-tight text-white">Scan QR code</span>
-          <span className="mt-1 block text-xs leading-tight text-white/70">View another element</span>
-        </span>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white transition-transform group-active:translate-x-0.5">
-          <ChevronRight className="h-4 w-4" />
-        </span>
-      </button>
 
       {/* ── Delete confirm modal ─────────────────────────────────────────── */}
       <Modal

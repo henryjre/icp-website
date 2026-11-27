@@ -4,10 +4,10 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Download, Loader2, X } from "lucide-react";
 import type { SummarySheetDTO } from "@icp/shared";
 import { apiClient } from "../../lib/api/client";
-import { EASE_STRUCTURAL } from "../../lib/animations";
 import { toast } from "../Toast";
 import { BTN, BTN_PRIMARY, fmtDate } from "./StagePanel";
 import { errorMessage } from "./UploadFields";
+import { ENTER_EASE, EXIT_EASE, usePhone, useSheetDialog } from "./sheet";
 
 const LABEL = "text-[11px] font-medium uppercase tracking-[0.06em] text-brand-muted";
 // The sheet carries ISO dates for Excel; show them like the rest of the page.
@@ -83,42 +83,19 @@ function Rows({ s }: { s: Section }) {
 }
 
 // A preview of exactly what the Excel file contains. Same dark glass backdrop and fade as the document viewer;
-// the sheet rises in on wide screens and slides up full-screen on phones.
+// the sheet rises in on wide screens and slides in from the right, full-screen, on phones.
 export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
   const reduceMotion = useReducedMotion();
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  // The parent passes a new function each render; keep the latest without re-running the open effect.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
   const [sheet, setSheet] = useState<SummarySheetDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    const update = () => setPhone(mq.matches);
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
+  const phone = usePhone();
+  useSheetDialog(open, panelRef, closeRef, onClose);
 
   useEffect(() => {
     if (!open) return;
-    const opener = document.activeElement as HTMLElement | null;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return onCloseRef.current();
-      // Keep Tab inside the dialog while it's open.
-      if (e.key !== "Tab" || !panelRef.current) return;
-      const f = panelRef.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], [tabindex]:not([tabindex='-1'])");
-      if (!f.length) return;
-      const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    document.addEventListener("keydown", onKey);
-    requestAnimationFrame(() => closeRef.current?.focus());
     let live = true;
     setSheet(null);
     setError(null);
@@ -126,12 +103,7 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
       (s) => live && setSheet(s),
       (err) => live && setError(errorMessage(err, "Unable to load summary.")),
     );
-    return () => {
-      live = false;
-      document.body.style.overflow = "";
-      document.removeEventListener("keydown", onKey);
-      opener?.focus?.();
-    };
+    return () => { live = false; };
   }, [open, elementId]);
 
   const download = async () => {
@@ -152,11 +124,23 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
   };
 
   const header = Object.fromEntries(sheet?.header ?? []);
+  // Enter decelerates and settles; exit is shorter and accelerates away. The backdrop matches each panel's timing.
+  const enter = (duration: number) => ({ duration, ease: ENTER_EASE });
+  const leave = (duration: number) => ({ duration, ease: EXIT_EASE });
   const panelMotion = reduceMotion
-    ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
+    ? { initial: { opacity: 0 }, animate: { opacity: 1, transition: { duration: 0.12 } }, exit: { opacity: 0, transition: { duration: 0.1 } } }
     : phone
-      ? { initial: { y: "100%" }, animate: { y: 0 }, exit: { y: "100%" } }
-      : { initial: { opacity: 0, scale: 0.97, y: 12 }, animate: { opacity: 1, scale: 1, y: 0 }, exit: { opacity: 0, scale: 0.98, y: 8 } };
+      ? { initial: { x: "100%" }, animate: { x: 0, transition: enter(0.42) }, exit: { x: "100%", transition: leave(0.26) } }
+      : {
+          initial: { opacity: 0, scale: 0.96, y: 16 },
+          animate: { opacity: 1, scale: 1, y: 0, transition: enter(0.32) },
+          exit: { opacity: 0, scale: 0.98, y: 8, transition: leave(0.16) },
+        };
+  const backdropMotion = {
+    initial: { opacity: 0 },
+    animate: { opacity: 1, transition: { duration: reduceMotion ? 0.12 : phone ? 0.3 : 0.24 } },
+    exit: { opacity: 0, transition: { duration: reduceMotion ? 0.1 : phone ? 0.26 : 0.16 } },
+  };
 
   return createPortal(
     <AnimatePresence>
@@ -165,10 +149,7 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
           <motion.div
             key="summary-backdrop"
             className="absolute inset-0 bg-neutral-950/90 backdrop-blur-sm"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0.05 : 0.18 }}
+            {...backdropMotion}
             onClick={onClose}
           />
           <motion.div
@@ -178,7 +159,6 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
             aria-modal="true"
             aria-labelledby="stage-summary-title"
             {...panelMotion}
-            transition={{ duration: reduceMotion ? 0.05 : phone ? 0.3 : 0.22, ease: EASE_STRUCTURAL }}
             className="relative flex h-dvh w-full flex-col overflow-hidden bg-white text-brand-primary shadow-2xl sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:max-w-[920px] sm:rounded-2xl"
           >
             <header className="flex items-start justify-between gap-3 border-b border-brand-border/40 px-4 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-7 sm:pt-6">

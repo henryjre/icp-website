@@ -307,7 +307,7 @@ export function Layout() {
         </PageTransition>
       </main>
 
-      <footer className="bg-brand-primary text-white/85">
+      <footer data-site-footer className="bg-brand-primary text-white/85">
         <div className="max-w-[80rem] mx-auto px-6 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="md:col-span-1">
             <div className="flex items-center gap-3 mb-4">
@@ -362,13 +362,20 @@ export function Layout() {
 
         <div className="border-t border-white/10">
           <div className="max-w-[80rem] mx-auto px-6 py-4 flex items-center justify-center text-xs text-white/60 text-center">
-            <span>© 2026 ICP-FNET Engineering. All rights reserved.</span>
+            <span className="inline-flex items-center gap-1.5">
+              Powered by
+              <a href="mailto:omnilert.ds@gmail.com" className="group inline-flex items-center gap-1.5 font-medium text-white/80 underline-offset-2 hover:text-white">
+                {/* Recolored to white tones (original navy/blue would vanish on the footer's deep blue). */}
+                <img src="/logo-ods.svg" alt="" className="h-4 w-4 opacity-90 transition-opacity group-hover:opacity-100" />
+                <span className="group-hover:underline">Omnilert Digital</span>
+              </a>
+            </span>
           </div>
         </div>
       </footer>
 
       {showTop && (
-        <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="fixed bottom-6 right-6 z-50 w-10 h-10 bg-brand-primary hover-bg-brand-primary text-white rounded-full flex items-center justify-center shadow-lg transition">
+        <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Back to top" className="fixed bottom-6 right-6 z-50 w-10 h-10 max-md:[body[data-floating-menu]_&]:hidden bg-brand-primary hover-bg-brand-primary text-white rounded-full flex items-center justify-center shadow-lg transition">
           <ChevronUp className="w-5 h-5" />
         </button>
       )}
