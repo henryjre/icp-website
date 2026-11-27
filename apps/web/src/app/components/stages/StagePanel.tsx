@@ -1,12 +1,13 @@
-import { useId, useRef, useState } from "react";
+import { lazy, Suspense, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Calendar, ChevronDown, FileText, ImageIcon, Loader2, Pencil, Plus, RefreshCw, Trash2, User, X } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { formatInstallationLocation } from "@icp/shared";
 import type {
   CardinalDirection,
   InspectionRowDTO,
   InstallationRowDTO,
+  ProjectDocumentDTO,
   ReceivingRowDTO,
   SaveInspectionRequestDTO,
   SaveInstallationRequestDTO,
@@ -132,11 +133,41 @@ function Kv({ label, value, tone = "", className = "" }: { label: string; value:
   );
 }
 
+// Lazy so the viewer stays out of the element page's main chunk, as in PrecastElementDetail.
+const DocumentViewer = lazy(() => import("../DocumentViewer").then((mod) => ({ default: mod.DocumentViewer })));
+
+type Viewing = { id: string; name: string; mimeType: string; getUrl: () => Promise<string> };
+
+// Opens a stage file in the shared full-screen DocumentViewer.
+function FileViewer({ file, onClose }: { file: Viewing | null; onClose: () => void }) {
+  const doc: ProjectDocumentDTO | null = file && {
+    id: file.id, name: file.name, mimeType: file.mimeType, category: "TEST_RESULT", scope: "ELEMENT",
+    type: file.mimeType === "application/pdf" ? "PDF" : "OTHER", size: "", uploadedBy: "", date: "", isConfidential: false,
+  };
+  return (
+    <AnimatePresence>
+      {file && doc && (
+        <Suspense fallback={null}>
+          <DocumentViewer doc={doc} projectId="" getDownloadUrl={file.getUrl} onClose={onClose} />
+        </Suspense>
+      )}
+    </AnimatePresence>
+  );
+}
+
 function Thumb({ photo, size, onRemove }: { photo: StagePhotoValue; size: string; onRemove?: () => void }) {
-  const img = photo.url ? (
-    <a href={photo.url} target="_blank" rel="noopener noreferrer" title={photo.name} className="block rounded-lg">
-      <img src={photo.url} alt={photo.name} className={`${size} rounded-lg border border-brand-border/60 object-cover`} />
-    </a>
+  const [open, setOpen] = useState(false);
+  const url = photo.url;
+  const img = url ? (
+    <>
+      <button type="button" onClick={() => setOpen(true)} title={photo.name} aria-label={`View ${photo.name}`} className="block rounded-lg cursor-zoom-in">
+        <img src={url} alt={photo.name} className={`${size} rounded-lg border border-brand-border/60 object-cover`} />
+      </button>
+      <FileViewer
+        file={open ? { id: photo.s3Key, name: photo.name, mimeType: photo.mimeType, getUrl: () => Promise.resolve(url) } : null}
+        onClose={() => setOpen(false)}
+      />
+    </>
   ) : (
     <span title={photo.name} className={`grid ${size} place-items-center rounded-lg border border-brand-border/60 bg-[#f5f7fc] text-[#9aa8c0]`}>
       <ImageIcon className="h-[18px] w-[18px]" aria-hidden />
@@ -449,13 +480,7 @@ export function StagePanel({ stage, elementId, defaultBatch, rec, record, canEdi
     await onChange(kind === "pdf" ? { ...rec, pdf: added[0] } : { ...rec, photos: [...rec.photos, ...added] });
   };
 
-  const openPdf = async (documentId: string) => {
-    try {
-      window.open(await apiClient.getDocumentDownloadUrl(documentId), "_blank", "noopener,noreferrer");
-    } catch {
-      toast.error("Unable to open document right now.");
-    }
-  };
+  const [viewing, setViewing] = useState<Viewing | null>(null);
 
   const actions = (row: Row) => {
     if (!canEdit) return null;
@@ -583,13 +608,13 @@ export function StagePanel({ stage, elementId, defaultBatch, rec, record, canEdi
                 <button
                   type="button"
                   disabled={!docId}
-                  onClick={() => docId && void openPdf(docId)}
+                  onClick={() => docId && rec.pdf && setViewing({ id: docId, name: rec.pdf.name, mimeType: "application/pdf", getUrl: () => apiClient.getDocumentDownloadUrl(docId) })}
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-brand-border/60 bg-white px-3.5 py-2.5 text-left transition-colors enabled:hover:bg-[#f5f7fc] enabled:cursor-pointer"
                 >
                   <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-secondary"><FileText className="h-4 w-4" aria-hidden /></span>
                   <span className="min-w-0">
                     <b className="block truncate text-sm font-semibold text-brand-primary">{rec.pdf.name}</b>
-                    <small className="block text-xs text-brand-muted">{docId ? "PDF, opens in a new tab" : "PDF, saved with the record"}</small>
+                    <small className="block text-xs text-brand-muted">{docId ? "PDF, tap to view" : "PDF, saved with the record"}</small>
                   </span>
                 </button>
                 {canEdit && (
@@ -630,6 +655,7 @@ export function StagePanel({ stage, elementId, defaultBatch, rec, record, canEdi
           <span>Last saved by {record.updatedBy}</span>
         )}
       </div>
+      <FileViewer file={viewing} onClose={() => setViewing(null)} />
     </div>
   );
 }
