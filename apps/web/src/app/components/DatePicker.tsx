@@ -23,7 +23,7 @@ const CELL =
 const CELL_IDLE = "text-brand-primary hover:bg-brand-highlight";
 const CELL_ON = "bg-brand-primary text-white";
 // "Now" (today, this month, this year) in brand blue; the number stays navy because blue text on white is too faint.
-const CELL_NOW = "bg-brand-secondary/15 text-brand-primary ring-1 ring-inset ring-brand-secondary hover:bg-brand-secondary/25";
+const CELL_NOW = "border border-dashed border-brand-secondary bg-brand-secondary/15 text-brand-primary hover:bg-brand-secondary/25";
 const VIEW_IN = "animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none";
 
 const DAY_CLASSES = {
@@ -36,7 +36,8 @@ const DAY_CLASSES = {
   cell: "flex-1 p-0 text-center",
   day: "relative mx-auto grid size-9 cursor-pointer place-items-center rounded-lg text-sm font-semibold text-brand-primary transition-colors hover:bg-brand-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40",
   day_selected: "!bg-brand-primary !text-white",
-  day_today: "ring-1 ring-inset ring-brand-secondary not-aria-selected:bg-brand-secondary/15",
+  // Only while not selected: a selected today is plain navy like any other selected day.
+  day_today: "not-aria-selected:border not-aria-selected:border-dashed not-aria-selected:border-brand-secondary not-aria-selected:bg-brand-secondary/15",
   day_outside: "!font-normal !text-brand-text-muted/50",
 };
 
