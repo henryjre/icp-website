@@ -30,12 +30,14 @@ export default defineConfig({
       { text: "Projects", link: "/projects/view-projects" },
       { text: "Elements", link: "/precast-elements/view-element-details" },
       { text: "Stage Records", link: "/stage-records/record-a-stage" },
+      { text: "What's new", link: "/whats-new" },
     ],
     sidebar: [
       {
         text: "Start Here",
         items: [
           { text: "What this platform is for", link: "/start/what-this-platform-is-for" },
+          { text: "What's new", link: "/whats-new" },
         ],
       },
       {
