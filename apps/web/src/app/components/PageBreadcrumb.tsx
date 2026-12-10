@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { NavLink } from "react-router";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
+import { DropdownMenuArrow } from "@radix-ui/react-dropdown-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 export type BreadcrumbItem = {
@@ -53,19 +54,19 @@ export function PageBreadcrumb({ items, variant = "dark", className = "" }: Page
             >
               <MoreHorizontal className="h-4 w-4" aria-hidden />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-[min(18rem,calc(100vw-2rem))] rounded-xl border-brand-border p-1.5">
-              {items.slice(0, -1).map((item, i) => (
-                // Indent one step per level so the menu still reads as a path.
+            <DropdownMenuContent align="start" sideOffset={6} className="max-w-[min(16rem,calc(100vw-2rem))] min-w-0 rounded-lg border-brand-border p-1 shadow-lg">
+              {/* Nearest parent first: batch, then project, then Projects. */}
+              {items.slice(0, -1).reverse().map((item, i) => (
                 <DropdownMenuItem
                   key={`${item.label}-${i}`}
                   asChild={!!item.href}
                   disabled={!item.href}
-                  style={{ paddingLeft: `${0.75 + i * 0.75}rem` }}
-                  className="min-h-11 cursor-pointer rounded-lg pr-3 font-medium text-brand-primary focus:bg-brand-highlight focus:text-brand-primary"
+                  className="min-h-10 cursor-pointer rounded-md px-3 text-[13px] font-medium text-brand-primary focus:bg-brand-highlight focus:text-brand-primary"
                 >
                   {item.href ? <NavLink to={item.href}><span className="truncate">{item.label}</span></NavLink> : <span className="truncate">{item.label}</span>}
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuArrow width={12} height={6} className="fill-white" />
             </DropdownMenuContent>
           </DropdownMenu>
           <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${s.separator}`} aria-hidden="true" />
