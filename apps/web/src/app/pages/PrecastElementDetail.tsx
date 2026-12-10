@@ -789,6 +789,9 @@ export function PrecastElementDetail() {
                 items={[
                   { label: "Projects", href: "/projects" },
                   { label: element.projectName, href: projectPath },
+                  ...(projectCode && element.batch != null
+                    ? [{ label: `Batch ${element.batch}`, href: `${projectPath}/batch/${element.batch}` }]
+                    : []),
                   { label: element.name },
                 ]}
               />

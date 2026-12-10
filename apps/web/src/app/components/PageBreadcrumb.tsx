@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { NavLink } from "react-router";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, MoreHorizontal } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 export type BreadcrumbItem = {
   label: string;
@@ -37,9 +38,43 @@ const styles = {
 export function PageBreadcrumb({ items, variant = "dark", className = "" }: PageBreadcrumbProps) {
   const s = styles[variant];
   const hasAncestor = items.length > 2;
+  // Long trails don't fit a phone: there they become "⋯ > current", and ⋯ lists the parent pages.
+  const collapsible = items.length > 3;
+  const current = items[items.length - 1];
 
   return (
-    <nav className={`flex items-center gap-2 text-sm ${className}`} aria-label="Breadcrumb">
+    <nav className={`flex min-w-0 items-center text-sm ${className}`} aria-label="Breadcrumb">
+      {collapsible && (
+        <div className="flex min-w-0 items-center gap-2 sm:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="Show parent pages"
+              className={`grid h-8 w-9 shrink-0 cursor-pointer place-items-center rounded-md transition-colors ${s.link} focus-visible:outline-2 focus-visible:outline-current`}
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-[min(18rem,calc(100vw-2rem))] rounded-xl border-brand-border p-1.5">
+              {items.slice(0, -1).map((item, i) => (
+                // Indent one step per level so the menu still reads as a path.
+                <DropdownMenuItem
+                  key={`${item.label}-${i}`}
+                  asChild={!!item.href}
+                  disabled={!item.href}
+                  style={{ paddingLeft: `${0.75 + i * 0.75}rem` }}
+                  className="min-h-11 cursor-pointer rounded-lg pr-3 font-medium text-brand-primary focus:bg-brand-highlight focus:text-brand-primary"
+                >
+                  {item.href ? <NavLink to={item.href}><span className="truncate">{item.label}</span></NavLink> : <span className="truncate">{item.label}</span>}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${s.separator}`} aria-hidden="true" />
+          <span className={`min-w-0 truncate font-semibold ${s.current}`} aria-current="page">
+            {current.label}
+          </span>
+        </div>
+      )}
+      <div className={`${collapsible ? "hidden sm:flex" : "flex"} min-w-0 flex-1 items-center gap-2`}>
       {items.map((item, i) => {
         const isLast = i === items.length - 1;
         const isFirst = i === 0;
@@ -69,6 +104,7 @@ export function PageBreadcrumb({ items, variant = "dark", className = "" }: Page
           </Fragment>
         );
       })}
+      </div>
     </nav>
   );
 }
