@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -17,8 +18,8 @@ const s3 = new S3Client({
   forcePathStyle: false,
 });
 
-export function getS3EnvironmentRoot(): "production" | "development" {
-  return env.NODE_ENV === "production" ? "production" : "development";
+export function getS3EnvironmentRoot(): string {
+  return env.S3_ROOT ?? (env.NODE_ENV === "production" ? "production" : "development");
 }
 
 export function withS3EnvironmentRoot(key: string): string {
@@ -53,6 +54,17 @@ export async function createPresignedDownloadUrl(key: string): Promise<string> {
     }),
     { expiresIn: env.S3_PRESIGNED_EXPIRES_SECONDS },
   );
+}
+
+// The stored size of an object, or null when it isn't there (never uploaded, or already removed).
+export async function objectSize(key: string): Promise<number | null> {
+  try {
+    const head = await s3.send(new HeadObjectCommand({ Bucket: env.S3_BUCKET, Key: key }));
+    return head.ContentLength ?? 0;
+  } catch (error) {
+    if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null;
+    throw error;
+  }
 }
 
 export async function removeObject(key: string): Promise<void> {
