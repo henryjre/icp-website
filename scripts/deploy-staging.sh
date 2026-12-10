@@ -65,7 +65,7 @@ pnpm --dir "$RELEASE_DIR" --filter @icp/server run prisma:setup:prod
 
 echo "--- Activating ---"
 ln -sfn "$RELEASE_DIR" "$CURRENT_LINK.new" && mv -Tf "$CURRENT_LINK.new" "$CURRENT_LINK"
-pm2 startOrReload "$CURRENT_LINK/deploy/staging/ecosystem.staging.cjs" --update-env
+pm2 startOrReload "$CURRENT_LINK/deploy/staging/ecosystem.staging.config.cjs" --update-env
 for _ in $(seq 1 30); do
   curl --fail --silent --max-time 2 "http://127.0.0.1:$PORT/health/ready" >/dev/null && break
   sleep 1
