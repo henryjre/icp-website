@@ -52,6 +52,7 @@ production JWT secrets.
    JWT_ACCESS_SECRET="<new: openssl rand -hex 32>"
    JWT_REFRESH_SECRET="<new: openssl rand -hex 32>"
 
+   VITE_DEMO="true"   # shows the "Demo website" banner
    VITE_API_BASE_URL="https://demo.icpfnetengineering.com/api"
    VITE_PUBLIC_SITE_URL="https://demo.icpfnetengineering.com"
    PUBLIC_SITE_URL="https://demo.icpfnetengineering.com"
