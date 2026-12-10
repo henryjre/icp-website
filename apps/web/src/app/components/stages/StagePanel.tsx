@@ -19,6 +19,7 @@ import { apiClient } from "../../lib/api/client";
 import { toast } from "../Toast";
 import { MAX_PHOTOS, toPhotoValue, uploadFiles } from "./UploadFields";
 import type { StagePhotoValue } from "./UploadFields";
+import { DatePicker } from "../DatePicker";
 
 // One shape for every stage's batch row. `bad` is failed (inspection) or damaged (receiving) pieces;
 // `note` is observed damage (inspection) or remarks.
@@ -382,7 +383,7 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
         {qty("Passed", "passed")}
         {qty("Failed", "bad")}
         {bad > 0
-          ? field("Repair date", <input type="date" value={r.repairDate} onChange={(e) => set({ repairDate: e.target.value })} className={INPUT} />, WIDE)
+          ? field("Repair date", <DatePicker value={r.repairDate} onChange={(v) => set({ repairDate: v })} className={INPUT} />, WIDE)
           : <Kv label="Repair date" value="—" tone={EMPTY} className={WIDE} />}
         {bad > 0 ? (
           <label className={`${NOTE} flex items-center gap-2`}>
@@ -520,7 +521,7 @@ export function StagePanel({ stage, elementId, defaultBatch, rec, record, canEdi
         <div className="grid gap-x-5 gap-y-3.5 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1.5">
             <small className={`${LABEL} inline-flex items-center gap-1.5`}><Calendar className="h-[13px] w-[13px] text-brand-secondary" aria-hidden />{m.dateLabel}</small>
-            <input type="date" value={rec.date} onChange={(e) => void onChange({ ...rec, date: e.target.value })} className={INPUT} />
+            <DatePicker value={rec.date} onChange={(v) => void onChange({ ...rec, date: v })} className={INPUT} />
           </label>
           {m.person && (
             <label className="grid min-w-0 gap-1.5">

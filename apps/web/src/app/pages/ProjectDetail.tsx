@@ -59,6 +59,7 @@ import {
 } from "../lib/animations";
 
 import { ELEMENT_STATUSES, statusStyle } from "../lib/elementStatus";
+import { DatePicker } from "../components/DatePicker";
 
 const ELEMENTS_PAGE_SIZE = 9; // batches and search results share a 3x3 grid
 
@@ -817,7 +818,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                         <input className={inputCls} value={editForm.location} onChange={(e) => setEditForm((s) => ({ ...s, location: e.target.value }))} />
                       </EditField>
                       <EditField label="Date Started">
-                        <input type="date" className={inputCls} value={editForm.dateStarted} onChange={(e) => setEditForm((s) => ({ ...s, dateStarted: e.target.value }))} />
+                        <DatePicker aria-label="Date Started" required className={inputCls} value={editForm.dateStarted} onChange={(v) => setEditForm((s) => ({ ...s, dateStarted: v }))} />
                       </EditField>
                       <EditField label="Status">
                         <select className={inputCls} value={editForm.status} onChange={(e) => setEditForm((s) => ({ ...s, status: e.target.value as "Completed" | "Ongoing" }))}>
@@ -826,7 +827,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                         </select>
                       </EditField>
                       <EditField label="Completion Date">
-                        <input type="date" className={inputCls} disabled={editForm.status !== "Completed"} value={editForm.completionDate} onChange={(e) => setEditForm((s) => ({ ...s, completionDate: e.target.value }))} />
+                        <DatePicker aria-label="Completion Date" className={inputCls} disabled={editForm.status !== "Completed"} value={editForm.completionDate} onChange={(v) => setEditForm((s) => ({ ...s, completionDate: v }))} />
                       </EditField>
                     </div>
                     <div className="grid grid-cols-2 sm:flex gap-2 sm:justify-end pt-2">

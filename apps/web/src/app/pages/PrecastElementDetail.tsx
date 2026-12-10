@@ -54,6 +54,7 @@ import {
 } from "../lib/animations";
 
 import { statusStyle } from "../lib/elementStatus";
+import { DatePicker } from "../components/DatePicker";
 
 const DocumentViewer = React.lazy(() => import("../components/DocumentViewer").then((module) => ({ default: module.DocumentViewer })));
 
@@ -954,7 +955,7 @@ export function PrecastElementDetail() {
                     <input type="text" value={form.location} onChange={(e) => setForm((s) => ({ ...s, location: e.target.value }))} className={inputCls} />
                   </EditField>
                   <EditField label="Casting Date">
-                    <input type="date" value={form.castingDate} onChange={(e) => setForm((s) => ({ ...s, castingDate: e.target.value }))} className={inputCls} />
+                    <DatePicker aria-label="Casting Date" value={form.castingDate} onChange={(v) => setForm((s) => ({ ...s, castingDate: v }))} className={inputCls} />
                   </EditField>
                 </div>
                 <div className="flex justify-end gap-2 mt-4 pt-4 border-t border-brand-border/40">
