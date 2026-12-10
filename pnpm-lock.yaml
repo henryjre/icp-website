@@ -59,6 +59,9 @@ importers:
       nodemailer:
         specifier: 7.0.5
         version: 7.0.5
+      qrcode:
+        specifier: 1.5.4
+        version: 1.5.4
       zod:
         specifier: 3.25.76
         version: 3.25.76
@@ -84,6 +87,9 @@ importers:
       '@types/nodemailer':
         specifier: 7.0.2
         version: 7.0.2
+      '@types/qrcode':
+        specifier: 1.5.5
+        version: 1.5.5
       prisma:
         specifier: 6.16.2
         version: 6.16.2(typescript@5.9.2)
@@ -2506,6 +2512,9 @@ packages:
 
   '@types/prop-types@15.7.15':
     resolution: {integrity: sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==}
+
+  '@types/qrcode@1.5.5':
+    resolution: {integrity: sha512-CdfBi/e3Qk+3Z/fXYShipBT13OJ2fDO2Q2w5CIP5anLTLIndQG9z6P1cnm+8zCWSpm5dnxMFd/uREtb0EXuQzg==}
 
   '@types/qs@6.15.1':
     resolution: {integrity: sha512-GZHUBZR9hckSUhrxmp1nG6NwdpM9fCunJwyThLW1X3AyHgd9IlHb6VANpQQqDr2o/qQp6McZ3y/IA2rVzKzSbw==}
@@ -7443,6 +7452,10 @@ snapshots:
   '@types/parse-json@4.0.2': {}
 
   '@types/prop-types@15.7.15': {}
+
+  '@types/qrcode@1.5.5':
+    dependencies:
+      '@types/node': 22.18.1
 
   '@types/qs@6.15.1': {}
 

@@ -129,7 +129,9 @@ elementsStagesRouter.get(
     const { element, sheet } = await loadSummary(elementId);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="${sanitizeName(element.serialNumber || element.name)}-summary.xlsx"`);
-    return res.send(await toXlsxBuffer(sheet));
+    // Same link the element page's QR code uses: /e/<shortToken> on the public site.
+    const site = (env.PUBLIC_SITE_URL ?? env.VITE_PUBLIC_SITE_URL ?? "").replace(/\/+$/, "");
+    return res.send(await toXlsxBuffer(sheet, site && element.shortToken ? `${site}/e/${element.shortToken}` : undefined));
   }),
 );
 

@@ -28,6 +28,7 @@
     "jsonwebtoken": "9.0.2",
     "morgan": "1.10.0",
     "nodemailer": "7.0.5",
+    "qrcode": "1.5.4",
     "zod": "3.25.76"
   },
   "devDependencies": {
@@ -38,6 +39,7 @@
     "@types/morgan": "1.9.9",
     "@types/node": "22.18.1",
     "@types/nodemailer": "7.0.2",
+    "@types/qrcode": "1.5.5",
     "prisma": "6.16.2",
     "tsx": "4.20.5",
     "typescript": "5.9.2"
