@@ -38,11 +38,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Fired when the server rejects the superadmin token (expired after 12h, or the secret changed). */
+export const SESSION_EXPIRED_EVENT = "icp-admin:session-expired";
+
+function reportIfExpired(status: number) {
+  if (status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+}
+
 function authHeaders(token: string): HeadersInit {
   return { Authorization: `Bearer ${token}` };
 }
 
-export type PaymentMethodType = "Bank" | "QRPh" | "Ewallet";
+export type PaymentMethodType = "Bank" | "QRPh" | "Ewallet" | "Check";
 
 export interface PaymentMethod {
   id: string;
@@ -50,6 +57,8 @@ export interface PaymentMethod {
   label: string;
   details: string;
   imageUrl: string | null;
+  logoUrl: string | null;
+  brandColor: string | null;
   sortOrder: number;
 }
 
@@ -67,6 +76,8 @@ export interface DoStats {
   diskUsedBytes: number;
   diskTotalBytes: number;
   spacesUsedBytes: number;
+  /** Storage the Spaces plan includes; usage past it is billed, not blocked. */
+  spacesIncludedBytes: number;
 }
 
 export interface LoginResponse {
@@ -80,8 +91,35 @@ export interface Invoice {
   year: number;
   month: number;
   amountCents: number;
+  items: LineItem[] | null;
   status: InvoiceStatus;
   paidAt: string | null;
+  createdAt: string;
+  /** Newest first. */
+  submissions: InvoiceSubmission[];
+  /** Confirmed payments, oldest first. */
+  payments: InvoicePayment[];
+  paidCents: number;
+  /** What's left; 0 once paid. */
+  balanceCents: number;
+}
+
+export interface InvoicePayment {
+  id: string;
+  receiptNumber: string;
+  amountCents: number;
+  receivedAt: string;
+  referenceNumber: string | null;
+}
+
+export interface InvoiceSubmission {
+  id: string;
+  status: "Pending" | "Approved" | "Rejected";
+  referenceNumber: string;
+  /** What the client said they sent; null on older submissions. */
+  amountCents: number | null;
+  reviewNote: string | null;
+  submittedAt: string;
 }
 
 interface InvoiceListResponse {
@@ -98,14 +136,33 @@ export interface CreatePaymentMethodInput {
   type: PaymentMethodType;
   label: string;
   details: string;
-  imageUrl?: string;
+  imageUrl?: string | null;
+  logoUrl?: string | null;
+  brandColor?: string | null;
   sortOrder?: number;
 }
 
 export type UpdatePaymentMethodInput = Partial<CreatePaymentMethodInput>;
 
-export interface SubscriptionConfig {
+export interface LineItem {
+  label: string;
   amountCents: number;
+}
+
+export interface SubscriptionConfig {
+  /** null until the first price is set. */
+  amountCents: number | null;
+  /** null when nothing is set, or for a price set before line items existed. */
+  items: LineItem[] | null;
+}
+
+export interface SubscriptionHistoryEntry {
+  id: string;
+  amountCents: number;
+  items: LineItem[] | null;
+  effectiveFrom: string;
+  /** Billing years (April of) invoiced at this price. */
+  invoiceYears: number[];
 }
 
 export interface UploadUrlResponse {
@@ -123,10 +180,15 @@ export interface BillingAuditLogEntry {
 export interface AuditLogListResponse {
   items: BillingAuditLogEntry[];
   total: number;
+  /** True when entries older than the last one exist. */
+  hasMore: boolean;
 }
 
 export interface SiteAccessStatus {
+  /** True while the kill switch is engaged (site blocked). */
   on: boolean;
+  /** Recent blocks and restores, newest first. Only the GET returns this. */
+  history?: { id: string; blocked: boolean; at: string }[];
 }
 
 export function login(email: string, password: string): Promise<LoginResponse> {
@@ -136,20 +198,19 @@ export function login(email: string, password: string): Promise<LoginResponse> {
   });
 }
 
-export function fetchBillingOverview(): Promise<BillingOverview> {
-  return request<BillingOverview>("/billing/overview", { method: "GET" });
+export function fetchBillingOverview(token: string): Promise<BillingOverview> {
+  return requestWithAuth<BillingOverview>("/billing/overview", token, { method: "GET" });
 }
 
-export function fetchDoStats(): Promise<DoStats> {
-  return request<DoStats>("/billing/do-stats", { method: "GET" });
+export function fetchDoStats(token: string): Promise<DoStats> {
+  return requestWithAuth<DoStats>("/billing/do-stats", token, { method: "GET" });
 }
 
-export function fetchInvoices(): Promise<InvoiceListResponse> {
-  return request<InvoiceListResponse>("/billing/invoices", { method: "GET" });
+export function fetchInvoices(token: string): Promise<InvoiceListResponse> {
+  return requestWithAuth<InvoiceListResponse>("/billing/invoices", token, { method: "GET" });
 }
 
-// Reserved for Tasks 13-14 (admin-only mutations): a thin helper for
-// attaching the bearer token to a request once those pages exist.
+// Attaches the superadmin bearer token; every billing route needs one.
 export function requestWithAuth<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   return request<T>(path, {
     ...init,
@@ -157,6 +218,9 @@ export function requestWithAuth<T>(path: string, token: string, init?: RequestIn
       ...authHeaders(token),
       ...init?.headers,
     },
+  }).catch((error: unknown) => {
+    if (error instanceof ApiClientError) reportIfExpired(error.status);
+    throw error;
   });
 }
 
@@ -209,10 +273,14 @@ export function fetchSubscription(token: string): Promise<SubscriptionConfig> {
   return requestWithAuth<SubscriptionConfig>("/billing/admin/subscription", token, { method: "GET" });
 }
 
-export function updateSubscription(token: string, amountCents: number): Promise<SubscriptionConfig> {
+export function fetchSubscriptionHistory(token: string): Promise<{ items: SubscriptionHistoryEntry[] }> {
+  return requestWithAuth<{ items: SubscriptionHistoryEntry[] }>("/billing/admin/subscription/history", token, { method: "GET" });
+}
+
+export function updateSubscription(token: string, items: LineItem[]): Promise<SubscriptionConfig> {
   return requestWithAuth<SubscriptionConfig>("/billing/admin/subscription", token, {
     method: "PUT",
-    body: JSON.stringify({ amountCents }),
+    body: JSON.stringify({ items }),
   });
 }
 
@@ -220,8 +288,12 @@ export function updateSubscription(token: string, amountCents: number): Promise<
 // Invoices — admin actions (Task 13)
 // ---------------------------------------------------------------------------
 
-export function markInvoicePaid(token: string, id: string): Promise<Invoice> {
-  return requestWithAuth<Invoice>(`/billing/admin/invoices/${id}/mark-paid`, token, { method: "POST" });
+/** A payment that arrived without a report from the client, or part of one. */
+export function recordPayment(token: string, invoiceId: string, amountCents: number, referenceNumber: string): Promise<void> {
+  return requestWithAuth(`/billing/admin/invoices/${invoiceId}/payments`, token, {
+    method: "POST",
+    body: JSON.stringify(referenceNumber.trim() ? { amountCents, referenceNumber: referenceNumber.trim() } : { amountCents }),
+  });
 }
 
 /**
@@ -230,26 +302,69 @@ export function markInvoicePaid(token: string, id: string): Promise<Invoice> {
  * caller is responsible for turning the Blob into an object URL and
  * triggering a download (or opening it) in the browser.
  */
-export async function downloadInvoicePdf(token: string, id: string): Promise<Blob> {
-  const response = await fetch(`${API_BASE_URL}/billing/admin/invoices/${id}/pdf`, {
-    method: "GET",
-    headers: authHeaders(token),
-  });
+export function downloadInvoicePdf(token: string, id: string): Promise<Blob> {
+  return downloadPdf(token, `/billing/admin/invoices/${id}/pdf`, "Failed to download invoice PDF");
+}
 
+/** A payment's receipt, the same document the client gets. */
+export function downloadReceiptPdf(token: string, paymentId: string): Promise<Blob> {
+  return downloadPdf(token, `/billing/payments/${paymentId}/receipt/pdf`, "Failed to download the receipt");
+}
+
+async function downloadPdf(token: string, path: string, fallbackMessage: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}${path}`, { method: "GET", headers: authHeaders(token) });
   if (!response.ok) {
+    reportIfExpired(response.status);
     const body = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new ApiClientError(response.status, body?.message ?? "Failed to download invoice PDF");
+    throw new ApiClientError(response.status, body?.message ?? fallbackMessage);
   }
-
   return response.blob();
+}
+
+// ---------------------------------------------------------------------------
+// Payment submissions: client-reported payments awaiting review
+// ---------------------------------------------------------------------------
+
+export type SubmissionStatus = "Pending" | "Approved" | "Rejected";
+
+export interface PaymentSubmission {
+  id: string;
+  invoiceId: string;
+  referenceNumber: string;
+  receiptMimeType: string;
+  receiptUrl: string;
+  /** What the client said they sent; null on older submissions. */
+  amountCents: number | null;
+  status: SubmissionStatus;
+  reviewNote: string | null;
+  submittedAt: string;
+  reviewedAt: string | null;
+  invoice: Pick<Invoice, "id" | "year" | "month" | "amountCents" | "status" | "paidCents" | "balanceCents">;
+}
+
+export function fetchSubmissions(token: string): Promise<{ items: PaymentSubmission[]; total: number }> {
+  return requestWithAuth("/billing/admin/submissions", token, { method: "GET" });
+}
+
+/** `amountCents` is what actually arrived, as seen in the account. */
+export function approveSubmission(token: string, id: string, amountCents: number): Promise<void> {
+  return requestWithAuth(`/billing/admin/submissions/${id}/approve`, token, { method: "POST", body: JSON.stringify({ amountCents }) });
+}
+
+export function rejectSubmission(token: string, id: string, note: string): Promise<void> {
+  return requestWithAuth(`/billing/admin/submissions/${id}/reject`, token, {
+    method: "POST",
+    body: JSON.stringify(note.trim() ? { note: note.trim() } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Audit log (Task 14)
 // ---------------------------------------------------------------------------
 
-export function fetchAuditLog(token: string): Promise<AuditLogListResponse> {
-  return requestWithAuth<AuditLogListResponse>("/billing/admin/audit-log", token, { method: "GET" });
+export function fetchAuditLog(token: string, before?: string): Promise<AuditLogListResponse> {
+  const query = before ? `?before=${encodeURIComponent(before)}` : "";
+  return requestWithAuth<AuditLogListResponse>(`/billing/admin/audit-log${query}`, token, { method: "GET" });
 }
 
 // ---------------------------------------------------------------------------

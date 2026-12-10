@@ -18,14 +18,7 @@ export function createApp() {
   app.set("trust proxy", 1);
 
   app.use(cors());
-  app.use(
-    express.json({
-      limit: "10mb",
-      verify: (req, _res, buf) => {
-        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
-      },
-    }),
-  );
+  app.use(express.json({ limit: "10mb" }));
   app.use(requestLogger);
 
   app.get("/health", (_req, res) => {

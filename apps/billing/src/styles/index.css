@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+/* Inter, self-hosted: one variable file per subset covers every weight. Latin-ext only loads if a page needs it. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
   --brand-primary: #1a237e;
   --brand-primary-hover: #0d1b6b;
@@ -11,6 +29,26 @@
   --brand-text-muted: #4e5f7a;
   --brand-border: rgba(26, 35, 126, 0.12);
   --brand-bg: #f5f7fc;
+
+  /* Status: text on the light tint, the tint, and its border; "strong" fills meters. */
+  --status-ok: #065f46;
+  --status-ok-bg: #ecfdf5;
+  --status-ok-line: #a7f3d0;
+  --status-warn: #78350f;
+  --status-warn-bg: #fffbeb;
+  --status-warn-line: rgba(252, 211, 77, 0.6);
+  --status-warn-strong: #f59e0b;
+  --status-bad: #991b1b;
+  --status-bad-bg: #fef2f2;
+  --status-bad-line: #fecaca;
+  --status-bad-strong: #dc2626;
+  --status-info-bg: #f0f9ff;
+
+  /* Text on the brand-navy panels. */
+  --on-brand: #e0e7ff;
+  --on-brand-muted: #c7d2fe;
+  --on-brand-ok: #6ee7b7;
+  --on-brand-bad: #ffe4e6;
 }
 
 @theme inline {
@@ -24,6 +62,23 @@
   --color-brand-text-muted: var(--brand-text-muted);
   --color-brand-border: var(--brand-border);
   --color-brand-bg: var(--brand-bg);
+  --color-status-ok: var(--status-ok);
+  --color-status-ok-bg: var(--status-ok-bg);
+  --color-status-ok-line: var(--status-ok-line);
+  --color-status-warn: var(--status-warn);
+  --color-status-warn-bg: var(--status-warn-bg);
+  --color-status-warn-line: var(--status-warn-line);
+  --color-status-warn-strong: var(--status-warn-strong);
+  --color-status-bad: var(--status-bad);
+  --color-status-bad-bg: var(--status-bad-bg);
+  --color-status-bad-line: var(--status-bad-line);
+  --color-status-bad-strong: var(--status-bad-strong);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-on-brand: var(--on-brand);
+  --color-on-brand-muted: var(--on-brand-muted);
+  --color-on-brand-ok: var(--on-brand-ok);
+  --color-on-brand-bad: var(--on-brand-bad);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
 .tabular-nums-money {
@@ -31,13 +86,81 @@
   font-feature-settings: "tnum";
 }
 
-@keyframes riseIn {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes fade {
+  from { opacity: 0; }
+}
+@keyframes drawer-in {
+  from { transform: translateX(-100%); }
+}
+@keyframes drawer-out {
+  to { transform: translateX(-100%); }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+@keyframes fill {
+  from { transform: scaleX(0); }
+}
+/* Both ends spelled out: inset() can't interpolate to the implicit `none`, it would jump halfway instead. */
+@keyframes reveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 var(--rest, 0%) 0 0); }
+}
+
+/* Content arriving after a load. --i staggers siblings. */
+.anim-enter {
+  animation: enter 360ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+.anim-backdrop { animation: fade 200ms ease-out both; }
+.anim-drawer { animation: drawer-in 300ms var(--ease-out) both; }
+/* Exits are quicker than entrances and accelerate away. */
+.anim-drawer-out { animation: drawer-out 220ms cubic-bezier(0.4, 0, 1, 1) both; }
+.anim-backdrop-out { animation: fade-out 220ms ease-in both; }
+
+/* Route changes: the page crossfades and the sidebar's active highlight slides to the new item. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+::view-transition-group(nav-active) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-out);
+}
+
+/* Meters grow from their start to show how full something is. */
+.anim-fill {
+  transform-origin: left center;
+  animation: fill 700ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 60ms + 150ms);
+}
+/* One continuous sweep from the left edge to where the bar ends (--rest is what stays hidden). */
+.anim-reveal { animation: reveal 900ms var(--ease-out) 150ms both; }
+
+/* A press dips the control so the click registers before the result does. */
+button:not(:disabled):active,
+a.inline-flex:active {
+  transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-enter { animation-name: fade; animation-duration: 160ms; animation-delay: 0ms; }
+  .anim-fill,
+  .anim-reveal { animation: none; }
+  .anim-drawer { animation: fade 160ms ease-out both; }
+  .anim-drawer-out { animation: fade-out 160ms ease-in both; }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none !important; }
+  button:not(:disabled):active,
+  a.inline-flex:active { transform: none; }
 }

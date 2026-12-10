@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { env } from "../config/env.js";
 import { HttpError } from "../utils/httpError.js";
+import { periodLabel } from "../modules/billing/period.js";
 
 function requireSmtpConfig() {
   if (!env.SMTP_HOST || !env.SMTP_PORT || !env.SMTP_USER || !env.SMTP_PASS || !env.REGISTER_SMTP_FROM) {
@@ -168,6 +169,7 @@ export async function sendMail(input: {
   subject: string;
   text: string;
   html: string;
+  attachments?: { filename: string; content: Buffer | Uint8Array; contentType: string }[];
 }) {
   const smtp = requireSmtpConfig();
 
@@ -187,26 +189,12 @@ export async function sendMail(input: {
     subject: input.subject,
     text: input.text,
     html: input.html,
+    attachments: input.attachments?.map((a) => ({ ...a, content: Buffer.from(a.content) })),
   });
 }
 
-const INVOICE_MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
 /**
- * Notifies the business owner (CONTACT_EMAIL) that a new monthly invoice was created.
+ * Notifies the business owner (CONTACT_EMAIL) that a new yearly invoice was created.
  * Reuses the generic sendMail transport, so no extra SMTP config is needed.
  */
 export async function sendInvoiceGeneratedMail(invoice: { year: number; month: number; amountCents: number }) {
@@ -214,8 +202,7 @@ export async function sendInvoiceGeneratedMail(invoice: { year: number; month: n
     throw new HttpError(500, "CONTACT_EMAIL is not set. Invoice notification cannot be sent");
   }
 
-  const monthName = INVOICE_MONTH_NAMES[invoice.month - 1] ?? String(invoice.month);
-  const period = `${monthName} ${invoice.year}`;
+  const period = periodLabel(invoice.year, invoice.month);
   const amount = `PHP ${(invoice.amountCents / 100).toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -247,7 +234,7 @@ export async function sendInvoiceGeneratedMail(invoice: { year: number; month: n
         <tr>
           <td style="padding:34px 36px;">
             <h1 style="margin:0;color:#111827;font-size:22px;line-height:1.3;">New invoice generated</h1>
-            <p style="margin:14px 0 24px;color:#4b5563;font-size:14px;line-height:1.7;">A new monthly invoice was created for ${period}.</p>
+            <p style="margin:14px 0 24px;color:#4b5563;font-size:14px;line-height:1.7;">A new yearly invoice was created for ${period}.</p>
             <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #f3f4f6;border-radius:8px;overflow:hidden;">
               <tr>
                 <td style="padding:10px 16px;width:140px;color:#6b7280;font-size:13px;font-weight:600;border-bottom:1px solid #f3f4f6;">Billing period</td>
@@ -322,5 +309,173 @@ export async function sendPasswordResetMail(input: { to: string; resetUrl: strin
     subject: "Reset your ICP-FNET Engineering password",
     text,
     html,
+  });
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+export interface PaymentRejectedMail {
+  invoiceId: string;
+  year: number;
+  month: number;
+  amountCents: number;
+  referenceNumber: string;
+  submittedAt: Date;
+  reason: string;
+}
+
+/** Content of the "we couldn't confirm your payment" email; separate from sending so it can be tested. */
+export function paymentRejectedMail(input: PaymentRejectedMail) {
+  const period = periodLabel(input.year, input.month);
+  const invoiceNumber = `INV-${input.year}-${String(input.month).padStart(2, "0")}`;
+  const amount = `PHP ${(input.amountCents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const sent = input.submittedAt.toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Manila" });
+  const payUrl = `${env.BILLING_SITE_URL.replace(/\/$/, "")}/pay?invoice=${encodeURIComponent(input.invoiceId)}`;
+
+  const subject = `We couldn't confirm your payment for ${invoiceNumber}`;
+  const text = [
+    `We couldn't confirm the payment you sent for invoice ${invoiceNumber} (${period}).`,
+    "",
+    `Reason: ${input.reason}`,
+    "",
+    `Reference: ${input.referenceNumber}`,
+    `Sent: ${sent}`,
+    `Amount due: ${amount}`,
+    "",
+    "The invoice is still unpaid. Check the reference number and the amount, then send the payment details again:",
+    payUrl,
+  ].join("\n");
+
+  const html = billingEmailHtml({
+    title: "We couldn't confirm your payment",
+    intro: `The payment you sent for invoice ${invoiceNumber} (${period}) wasn't confirmed, so the invoice is still unpaid.`,
+    callout: { tone: "bad", label: "Reason", text: input.reason },
+    rows: [
+      ["Reference", input.referenceNumber],
+      ["Sent", sent],
+      ["Amount due", amount],
+    ],
+    outro: "Check the reference number and the amount, then send the payment details again.",
+    action: { label: "Send the details again", url: payUrl },
+  });
+
+  return { subject, text, html };
+}
+
+/** Tells the client (CONTACT_EMAIL, the same address that gets new invoices) that a payment was rejected, and why. */
+export async function sendPaymentRejectedMail(input: PaymentRejectedMail) {
+  if (!env.CONTACT_EMAIL) throw new HttpError(500, "CONTACT_EMAIL is not set. The rejection email cannot be sent");
+  await sendMail({ to: env.CONTACT_EMAIL, ...paymentRejectedMail(input) });
+}
+
+const peso = (cents: number) => `PHP ${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const manilaDate = (date: Date) => date.toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Manila" });
+
+/** The billing emails' shared layout. Pass plain text: everything is escaped here. */
+function billingEmailHtml(input: {
+  title: string;
+  intro: string;
+  callout?: { tone: "bad" | "ok"; label: string; text: string };
+  rows: [string, string][];
+  outro: string;
+  action: { label: string; url: string };
+}) {
+  const tones = { bad: { bg: "#fef2f2", line: "#fecaca", fg: "#991b1b" }, ok: { bg: "#ecfdf5", line: "#a7f3d0", fg: "#065f46" } };
+  const callout = input.callout
+    ? `<div style="margin:0 0 20px;padding:14px 16px;background:${tones[input.callout.tone].bg};border:1px solid ${tones[input.callout.tone].line};border-radius:8px;">
+            <p style="margin:0;color:${tones[input.callout.tone].fg};font-size:12px;font-weight:700;">${escapeHtml(input.callout.label)}</p>
+            <p style="margin:4px 0 0;color:${tones[input.callout.tone].fg};font-size:14px;line-height:1.6;">${escapeHtml(input.callout.text)}</p>
+          </div>`
+    : "";
+  const rows = input.rows
+    .map(([label, value], i) => {
+      const border = i === input.rows.length - 1 ? "" : "border-bottom:1px solid #eef0f6;";
+      return `<tr><td style="padding:10px 16px;width:130px;color:#4e5f7a;font-size:13px;font-weight:600;${border}">${escapeHtml(label)}</td><td style="padding:10px 16px;color:#1a237e;font-size:13px;font-weight:600;${border}">${escapeHtml(value)}</td></tr>`;
+    })
+    .join("");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f5f7fc;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7fc;padding:40px 16px;">
+    <tr><td align="center">
+      <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e3e5f0;">
+        <tr><td style="background:#1a237e;padding:26px 36px;">
+          <p style="margin:0;color:#ffffff;font-size:18px;font-weight:800;">ICP-FNET Engineering Billing</p>
+        </td></tr>
+        <tr><td style="padding:32px 36px;">
+          <h1 style="margin:0;color:#1a237e;font-size:21px;line-height:1.3;">${escapeHtml(input.title)}</h1>
+          <p style="margin:12px 0 20px;color:#4e5f7a;font-size:14px;line-height:1.7;">${escapeHtml(input.intro)}</p>
+          ${callout}
+          <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #eef0f6;border-radius:8px;">${rows}</table>
+          <p style="margin:22px 0;color:#4e5f7a;font-size:14px;line-height:1.7;">${escapeHtml(input.outro)}</p>
+          <a href="${escapeHtml(input.action.url)}" style="display:inline-block;background:#f5c518;color:#1a237e;font-size:14px;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px;">${escapeHtml(input.action.label)}</a>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+}
+
+export interface PaymentConfirmedMail {
+  receiptNumber: string;
+  receivedAt: Date;
+  amountCents: number;
+  referenceNumber: string | null;
+  invoice: { year: number; month: number; amountCents: number };
+  paidToDateCents: number;
+}
+
+/** Content of the "payment received" email; the receipt PDF is attached by the sender. */
+export function paymentConfirmedMail(input: PaymentConfirmedMail) {
+  const period = periodLabel(input.invoice.year, input.invoice.month);
+  const invoiceNumber = `INV-${input.invoice.year}-${String(input.invoice.month).padStart(2, "0")}`;
+  const balanceCents = Math.max(0, input.invoice.amountCents - input.paidToDateCents);
+  const paidInFull = balanceCents === 0;
+  const invoicesUrl = `${env.BILLING_SITE_URL.replace(/\/$/, "")}/invoices`;
+
+  const subject = paidInFull ? `${invoiceNumber} is paid in full` : `Payment received for ${invoiceNumber}`;
+  const status = paidInFull
+    ? `Invoice ${invoiceNumber} (${period}) is now paid in full. Thank you.`
+    : `We received your payment for invoice ${invoiceNumber} (${period}). ${peso(balanceCents)} is still due.`;
+  const rows: [string, string][] = [
+    ["Amount received", peso(input.amountCents)],
+    ["Date received", manilaDate(input.receivedAt)],
+    ["Reference", input.referenceNumber ?? "Not given"],
+    ["Receipt number", input.receiptNumber],
+    [paidInFull ? "Invoice total" : "Balance remaining", paidInFull ? peso(input.invoice.amountCents) : peso(balanceCents)],
+  ];
+
+  const text = [
+    status,
+    "",
+    ...rows.map(([label, value]) => `${label}: ${value}`),
+    "",
+    `Your payment receipt (${input.receiptNumber}) is attached. You can also download it from your invoices:`,
+    invoicesUrl,
+  ].join("\n");
+
+  const html = billingEmailHtml({
+    title: paidInFull ? "Your invoice is paid in full" : "We received your payment",
+    intro: status,
+    rows,
+    outro: `Your payment receipt (${input.receiptNumber}) is attached. You can also download it any time from your invoices.`,
+    action: { label: "View invoices", url: invoicesUrl },
+  });
+
+  return { subject, text, html };
+}
+
+/** Tells the client (CONTACT_EMAIL) a payment was confirmed, with the receipt attached. */
+export async function sendPaymentConfirmedMail(input: PaymentConfirmedMail, receiptPdf: Uint8Array) {
+  if (!env.CONTACT_EMAIL) throw new HttpError(500, "CONTACT_EMAIL is not set. The payment confirmation email cannot be sent");
+  await sendMail({
+    to: env.CONTACT_EMAIL,
+    ...paymentConfirmedMail(input),
+    attachments: [{ filename: `receipt-${input.receiptNumber}.pdf`, content: receiptPdf, contentType: "application/pdf" }],
   });
 }

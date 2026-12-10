@@ -1,4 +1,4 @@
-import { generateInvoiceForMonth } from "./invoiceGeneration.js";
+import { generateDueInvoices } from "./invoiceGeneration.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -16,13 +16,10 @@ export function shouldRunOnThisWorker(): boolean {
 }
 
 /**
- * Schedules monthly invoice generation. Only does anything when
- * `shouldRunOnThisWorker()` is true, so a single PM2 worker owns the job.
- *
- * Avoids a cron dependency for something this infrequent: checks hourly
- * whether today is the 1st of the month and (re)generates this month's
- * invoice. `generateInvoiceForMonth` is idempotent (Task 4), so firing more
- * than once on the 1st is harmless.
+ * Schedules yearly invoice generation on one PM2 worker. Checks hourly and
+ * creates any invoice that is due and missing; generation is idempotent, so
+ * repeat checks are harmless and a server that was down on April 30 still
+ * invoices on its next check.
  */
 export function startBillingCron(): void {
   if (!shouldRunOnThisWorker()) {
@@ -30,13 +27,8 @@ export function startBillingCron(): void {
   }
 
   const tick = () => {
-    const now = new Date();
-    if (now.getDate() !== 1) {
-      return;
-    }
-
-    void generateInvoiceForMonth(now.getFullYear(), now.getMonth() + 1).catch((error) => {
-      console.error("Monthly invoice generation failed", error);
+    void generateDueInvoices().catch((error) => {
+      console.error("Yearly invoice generation failed", error);
     });
   };
 

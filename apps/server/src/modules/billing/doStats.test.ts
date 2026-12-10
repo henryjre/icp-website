@@ -93,3 +93,35 @@ test("getCachedDoStats propagates fetchImpl errors without poisoning the cache p
 
   assert.equal(recovered.cpuPercent, 55);
 });
+
+test("getCachedDoStats serves the stale value while one shared refresh runs", async (t) => {
+  __resetDoStatsCacheForTest();
+  const makeStats = (cpuPercent: number) => ({
+    cpuPercent,
+    ramUsedBytes: 1,
+    ramTotalBytes: 2,
+    diskUsedBytes: 1,
+    diskTotalBytes: 2,
+    spacesUsedBytes: 1,
+  });
+  await getCachedDoStats({ fetchImpl: async () => makeStats(10) });
+
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 }); // past the 45s TTL, inside the stale window
+  let fetchCount = 0;
+  let release!: () => void;
+  const slow = async () => {
+    fetchCount++;
+    await new Promise<void>((resolve) => (release = resolve));
+    return makeStats(77);
+  };
+  const [a, b] = await Promise.all([getCachedDoStats({ fetchImpl: slow }), getCachedDoStats({ fetchImpl: slow })]);
+  assert.equal(a.cpuPercent, 10);
+  assert.equal(b.cpuPercent, 10);
+  assert.equal(fetchCount, 1);
+
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  const fresh = await getCachedDoStats({ fetchImpl: slow });
+  assert.equal(fresh.cpuPercent, 77);
+  assert.equal(fetchCount, 1);
+});

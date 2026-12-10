@@ -9,7 +9,6 @@ declare global {
         role: Role;
       };
       superadmin?: boolean;
-      rawBody?: Buffer;
     }
   }
 }

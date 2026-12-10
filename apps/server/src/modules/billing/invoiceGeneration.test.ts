@@ -1,18 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "../../lib/prisma.js";
-import { generateInvoiceForMonth } from "./invoiceGeneration.js";
+import { generateInvoiceForYear } from "./invoiceGeneration.js";
 
 // Sentinel period far in the future so this can never collide with real
-// billing data (the real first billing month is 2026-03, per the design
-// spec). Also guarded against NODE_ENV=production so this test — which
+// billing data (the real first billing year is 2026). Also guarded against NODE_ENV=production so this test — which
 // creates/deletes Invoice and SubscriptionConfig rows — can never run
 // against a real database even if someone points a production .env at the
 // test runner.
 const YEAR = 2099;
-const MONTH = 12;
+const MONTH = 4; // every invoice's period starts in April
 
-test("generateInvoiceForMonth is idempotent for concurrent calls", async (t) => {
+test("generateInvoiceForYear is idempotent for concurrent calls", async (t) => {
   if (process.env.NODE_ENV === "production") {
     t.skip("refusing to run against NODE_ENV=production (would mutate real billing data)");
     return;
@@ -24,7 +23,7 @@ test("generateInvoiceForMonth is idempotent for concurrent calls", async (t) => 
   });
 
   try {
-    // generateInvoiceForMonth's own mail notification (sendInvoiceGeneratedMail)
+    // generateInvoiceForYear's own mail notification (sendInvoiceGeneratedMail)
     // is already wrapped in a try/catch inside invoiceGeneration.ts that logs
     // and swallows failures rather than propagating them, so a missing/invalid
     // SMTP config in the test environment is safe. It is NOT a no-op if SMTP
@@ -34,8 +33,8 @@ test("generateInvoiceForMonth is idempotent for concurrent calls", async (t) => 
     // the sentinel period + NODE_ENV guard above address the higher-severity
     // risk (real data destruction) directly.
     const [a, b] = await Promise.all([
-      generateInvoiceForMonth(YEAR, MONTH),
-      generateInvoiceForMonth(YEAR, MONTH),
+      generateInvoiceForYear(YEAR),
+      generateInvoiceForYear(YEAR),
     ]);
 
     assert.equal(a.id, b.id);

@@ -2,7 +2,7 @@ import { env } from "./config/env.js";
 import { createApp } from "./app.js";
 import { prisma } from "./lib/prisma.js";
 import { shouldRunOnThisWorker, startBillingCron } from "./modules/billing/cron.js";
-import { backfillInvoicesSinceMarch2026 } from "./modules/billing/invoiceGeneration.js";
+import { generateDueInvoices } from "./modules/billing/invoiceGeneration.js";
 import { scheduleUploadSweep } from "./modules/stages/uploads.js";
 
 const app = createApp();
@@ -19,7 +19,7 @@ const server = app.listen(env.PORT, async () => {
 
     if (shouldRunOnThisWorker()) {
       try {
-        await backfillInvoicesSinceMarch2026();
+        await generateDueInvoices();
         startBillingCron();
       } catch (billingError) {
         // Billing startup (backfill/cron) depends on a seeded

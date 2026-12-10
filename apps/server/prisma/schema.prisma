@@ -103,12 +103,20 @@ enum PaymentMethodType {
   Bank
   QRPh
   Ewallet
+  Check
 }
 
+// legacy, unused: HitPay is gone; drop with PaymentRequestSnapshot in a separate contract migration
 enum PaymentRequestStatus {
   Pending
   Completed
   Failed
+}
+
+enum PaymentSubmissionStatus {
+  Pending
+  Approved
+  Rejected
 }
 
 model User {
@@ -302,9 +310,9 @@ model Document {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  element    Element? @relation(fields: [elementId], references: [id], onDelete: Cascade)
-  uploadedBy User     @relation("DocumentUploader", fields: [uploadedById], references: [id])
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  element     Element?     @relation(fields: [elementId], references: [id], onDelete: Cascade)
+  uploadedBy  User         @relation("DocumentUploader", fields: [uploadedById], references: [id])
   stageRecord StageRecord?
 
   @@index([scope])
@@ -332,32 +340,44 @@ model Activity {
   @@index([actorId])
 }
 
+// One invoice per billing year. year/month is the month the period starts (always April), so the period runs to March of the next year.
 model Invoice {
   id          String        @id @default(cuid())
   year        Int
   month       Int
   amountCents Int
+  /// The subscription's line items when the invoice was created ([{label, amountCents}]); null on older invoices.
+  items       Json?
+  /// Paid once its confirmed payments add up to amountCents; paidAt is when the payment that completed it arrived.
   status      InvoiceStatus @default(Unpaid)
   paidAt      DateTime?
   createdAt   DateTime      @default(now())
+
+  submissions PaymentSubmission[]
+  payments    Payment[]
 
   @@unique([year, month])
 }
 
 model PaymentMethod {
-  id        String            @id @default(cuid())
-  type      PaymentMethodType
-  label     String
-  details   String
-  imageUrl  String?
-  sortOrder Int               @default(0)
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  id         String            @id @default(cuid())
+  type       PaymentMethodType
+  label      String
+  details    String
+  imageUrl   String? // the QR code clients scan
+  logoUrl    String? // the bank or e-wallet's logo, shown in place of the type icon
+  brandColor String? // the logo's main colour as #rrggbb; tints the method's icon, badge and card
+  sortOrder  Int               @default(0)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
 }
 
 model SubscriptionConfig {
   id            String   @id @default(cuid())
+  /// Sum of items; kept as its own column so totals need no JSON parsing.
   amountCents   Int
+  /// [{label, amountCents}]; null for amounts set before line items existed.
+  items         Json?
   effectiveFrom DateTime
   createdAt     DateTime @default(now())
 }
@@ -369,6 +389,7 @@ model BillingAuditLogEntry {
   occurredAt DateTime @default(now())
 }
 
+// legacy, unused: HitPay payment requests; drop in a separate contract migration
 model PaymentRequestSnapshot {
   id                    String               @id @default(cuid())
   hitpayReferenceNumber String               @unique
@@ -381,6 +402,45 @@ model PaymentRequestSnapshot {
   completedAt           DateTime?
 
   @@index([status])
+}
+
+// A client's claim that they paid an invoice outside the site; the superadmin checks it and approves or rejects it.
+model PaymentSubmission {
+  id              String                  @id @default(cuid())
+  invoiceId       String
+  referenceNumber String
+  receiptS3Key    String                  @unique
+  receiptMimeType String
+  /// What the client says they sent; null on submissions from before amounts were asked for.
+  amountCents     Int?
+  status          PaymentSubmissionStatus @default(Pending)
+  reviewNote      String?
+  submittedAt     DateTime                @default(now())
+  reviewedAt      DateTime?
+
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  payment Payment?
+
+  @@index([invoiceId])
+  @@index([status])
+}
+
+/// Money confirmed as received toward an invoice: from an approved submission, or recorded by the superadmin for a
+/// payment made outside the site. `number` is the payment receipt number (RCP-<year>-<number>).
+model Payment {
+  id              String   @id @default(cuid())
+  number          Int      @unique @default(autoincrement())
+  invoiceId       String
+  amountCents     Int
+  receivedAt      DateTime @default(now())
+  /// The client's reference number, when the payment came from a submission.
+  referenceNumber String?
+  submissionId    String?  @unique
+
+  invoice    Invoice            @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  submission PaymentSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
 }
 
 model StageRecord {
@@ -396,11 +456,11 @@ model StageRecord {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  element    Element          @relation(fields: [elementId], references: [id], onDelete: Cascade)
-  project    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  document   Document?        @relation(fields: [documentId], references: [id], onDelete: SetNull)
-  createdBy  User             @relation("StageRecordCreator", fields: [createdById], references: [id])
-  updatedBy  User             @relation("StageRecordUpdater", fields: [updatedById], references: [id])
+  element    Element           @relation(fields: [elementId], references: [id], onDelete: Cascade)
+  project    Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document   Document?         @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  createdBy  User              @relation("StageRecordCreator", fields: [createdById], references: [id])
+  updatedBy  User              @relation("StageRecordUpdater", fields: [updatedById], references: [id])
   inspection InspectionRow[]
   receiving  ReceivingRow[]
   install    InstallationRow[]
@@ -411,7 +471,7 @@ model StageRecord {
 }
 
 model InspectionRow {
-  id             String           @id @default(cuid())
+  id             String            @id @default(cuid())
   stageRecordId  String
   sortOrder      Int
   batch          String
@@ -420,16 +480,16 @@ model InspectionRow {
   quantity       Int? // legacy, unused
   result         InspectionResult? // legacy, unused
   observedDamage String?
-  repairDate     DateTime?        @db.Date
+  repairDate     DateTime?         @db.Date
 
-  stageRecord StageRecord @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)
+  stageRecord StageRecord  @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)
   photos      StagePhoto[]
 
   @@index([stageRecordId])
 }
 
 model ReceivingRow {
-  id            String          @id @default(cuid())
+  id            String           @id @default(cuid())
   stageRecordId String
   sortOrder     Int
   batch         String
@@ -445,7 +505,7 @@ model ReceivingRow {
 }
 
 model InstallationRow {
-  id               String            @id @default(cuid())
+  id               String             @id @default(cuid())
   stageRecordId    String
   sortOrder        Int
   batch            String
@@ -453,7 +513,7 @@ model InstallationRow {
   // Free text typed by whoever records the installation (e.g. "North", "Facing Rizal Ave.").
   direction        String?            @map("directionText")
   legacyDirection  CardinalDirection? @map("direction") // legacy, unused: the old N/E/S/W picker
-  isEndPart        Boolean           @default(false)
+  isEndPart        Boolean            @default(false)
   remarks          String?
 
   stageRecord StageRecord @relation(fields: [stageRecordId], references: [id], onDelete: Cascade)

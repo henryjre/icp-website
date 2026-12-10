@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate, type Location } from "react-router";
 import { useAuth } from "../lib/authContext";
 import { ApiClientError } from "../lib/api";
+import { FIELD, PRIMARY_BUTTON } from "../components/ui";
 
 const GENERIC_ERROR_MESSAGE = "Invalid email or password.";
 
@@ -9,17 +10,16 @@ export default function Login() {
   const { token, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const state = location.state as { from?: Location; expired?: boolean } | null;
+  const redirectTo = state?.from ? `${state.from.pathname}${state.from.search}` : "/";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Already logged in — don't show the login form again.
-  if (token) {
-    const redirectTo = (location.state as { from?: Location } | null)?.from ?? "/";
-    return <Navigate to={redirectTo as unknown as string} replace />;
-  }
+  // Already signed in: don't show the form again.
+  if (token) return <Navigate to={redirectTo} replace />;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,73 +28,64 @@ export default function Login() {
 
     try {
       await login(email, password);
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (err) {
-      // Deliberately generic: the backend doesn't tell us whether the
-      // email or the password was wrong, so we don't pretend to know.
-      if (err instanceof ApiClientError && err.status === 401) {
-        setError(GENERIC_ERROR_MESSAGE);
-      } else if (err instanceof ApiClientError && err.status === 429) {
-        setError("Too many login attempts. Try again later.");
-      } else {
-        setError("Something went wrong. Please try again.");
-      }
+      // Deliberately generic: the backend doesn't say whether the email or the password was wrong.
+      if (err instanceof ApiClientError && err.status === 401) setError(GENERIC_ERROR_MESSAGE);
+      else if (err instanceof ApiClientError && err.status === 429) setError("Too many sign-in attempts. Try again later.");
+      else setError("Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-brand-bg px-6">
-      <div className="w-full max-w-sm rounded-2xl border border-brand-border bg-white p-8">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-primary text-sm font-bold text-white">
-          IF
-        </div>
-        <h1 className="mt-4 text-xl font-bold text-brand-primary">Admin sign in</h1>
-        <p className="mt-1 text-sm text-brand-text-muted">ICP-FNET Engineering superadmin dashboard</p>
+    <div className="flex min-h-dvh items-center justify-center bg-brand-bg px-4 py-10">
+      <div className="anim-enter w-full max-w-sm rounded-2xl border border-brand-border bg-white p-7 sm:p-8">
+        <img src="/logo-icp-mark.webp" alt="ICP-FNET Engineering" className="h-12 w-auto" />
+        <h1 className="mt-5 text-xl font-bold text-brand-primary">Billing admin</h1>
+        <p className="mt-1 text-[13px] text-brand-text-muted">Sign in with the superadmin account for ICP-FNET Engineering.</p>
+
+        {state?.expired ? (
+          <p role="status" className="mt-5 rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950">
+            Your session ended. Sign in again to pick up where you left off.
+          </p>
+        ) : null}
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-          <div>
-            <label htmlFor="email" className="block text-sm font-medium text-brand-primary">
-              Email
-            </label>
+          <label className="block text-xs font-semibold text-brand-primary">
+            Email
             <input
-              id="email"
               name="email"
               type="email"
               autoComplete="username"
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              className="mt-1 block w-full rounded-lg border border-brand-border bg-brand-bg px-3 py-2 text-sm text-brand-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
+              className={FIELD}
             />
-          </div>
+          </label>
 
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-brand-primary">
-              Password
-            </label>
+          <label className="block text-xs font-semibold text-brand-primary">
+            Password
             <input
-              id="password"
               name="password"
               type="password"
               autoComplete="current-password"
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              className="mt-1 block w-full rounded-lg border border-brand-border bg-brand-bg px-3 py-2 text-sm text-brand-primary focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
+              className={FIELD}
             />
-          </div>
+          </label>
 
           {error ? (
-            <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </p>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full min-h-10 rounded-lg bg-brand-primary px-4 text-sm font-bold text-white transition-colors hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <button type="submit" disabled={submitting} className={`${PRIMARY_BUTTON} w-full`}>
             {submitting ? "Signing in…" : "Sign in"}
           </button>
         </form>

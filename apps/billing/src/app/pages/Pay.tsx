@@ -1,391 +1,624 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import {
   ApiClientError,
-  createHitPayPaymentRequest,
   fetchBillingOverview,
+  downloadReceiptPdf,
   fetchInvoices,
+  lastSeen,
+  submitPayment,
   type BillingOverview,
-  type HitPayMethod,
   type Invoice,
+  type PaymentSubmission,
 } from "../lib/api";
-import { Sidebar } from "../components/Sidebar";
-import { formatCents, formatPeriod } from "./Overview";
+import { PaymentMethodCard } from "../components/PaymentMethodCard";
+import { Chip, DownloadIcon, FIELD, FOCUS, PAY_BUTTON, SECONDARY_BUTTON, invoiceNumber, invoiceTone } from "../components/ui";
+import { ReceiptViewer } from "../components/ReceiptViewer";
+import { formatCents, formatDate, formatPeriod, parsePesos, pesosInput, sentence } from "../lib/format";
+import { saveBlob } from "../lib/download";
 
-// Client-side fee preview only — NOT authoritative. These rates mirror
-// apps/server/src/modules/billing/hitpayConstants.ts's HITPAY_FEE_TABLE
-// exactly (duplicated here deliberately rather than shared across a new
-// package, per Task 7's brief) so this page can show a number before the
-// user commits to redirecting to HitPay. The server recalculates the real
-// fee independently when the payment request is actually created in
-// POST /api/billing/pay/create, and that server-side figure is what's
-// actually charged — if these two ever drift, the server wins silently
-// and this preview is just slightly stale, never incorrect money handling.
-const FEE_PREVIEW_TABLE: Record<HitPayMethod, { percent: number; flatCents: number; minimumFlat: boolean }> = {
-  card: { percent: 0.03, flatCents: 1500, minimumFlat: false }, // 3% + ₱15
-  gcash: { percent: 0.023, flatCents: 0, minimumFlat: false }, // 2.3%, no flat component
-  qrph: { percent: 0.01, flatCents: 2000, minimumFlat: true }, // 1% or ₱20, whichever is higher
-  instapay: { percent: 0.015, flatCents: 3500, minimumFlat: true }, // 1.5% or ₱35, whichever is higher
-};
+const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
-function estimateFeeCents(method: HitPayMethod, amountCents: number): number {
-  const { percent, flatCents, minimumFlat } = FEE_PREVIEW_TABLE[method];
-  const percentFee = Math.round(amountCents * percent);
-  return minimumFlat ? Math.max(percentFee, flatCents) : percentFee + flatCents;
+const isChecking = (invoice: Invoice) => invoice.submissions[0]?.status === "Pending";
+
+function formatSize(bytes: number) {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-const METHOD_META: Record<HitPayMethod, { bg: string; fg: string; label: string; path: JSX.Element }> = {
-  card: {
-    bg: "#e8edfc",
-    fg: "#1a237e",
-    label: "Card",
-    path: (
-      <>
-        <rect x="2" y="6" width="20" height="14" rx="2" />
-        <path d="M2 10h20" />
-      </>
-    ),
-  },
-  gcash: {
-    bg: "#e8f6e0",
-    fg: "#59aa38",
-    label: "GCash",
-    path: (
-      <>
-        <rect x="2" y="6" width="20" height="14" rx="2" />
-        <circle cx="17" cy="13" r="2" />
-      </>
-    ),
-  },
-  qrph: {
-    bg: "#d6f0fb",
-    fg: "#29aae2",
-    label: "QRPh",
-    path: (
-      <>
-        <rect x="4" y="4" width="16" height="16" rx="2" />
-        <path d="M9 9h.01M15 9h.01M9 15h.01M15 15h.01" />
-      </>
-    ),
-  },
-  instapay: {
-    bg: "#fbe9d6",
-    fg: "#c97a1a",
-    label: "InstaPay",
-    path: (
-      <>
-        <rect x="3" y="7" width="18" height="12" rx="1" />
-        <path d="M3 10h18M7 15h4" />
-      </>
-    ),
-  },
-};
-
-const METHOD_ORDER: HitPayMethod[] = ["card", "gcash", "qrph", "instapay"];
-
-type RedirectState = "success" | "failure" | "pending" | null;
-
-// HitPay's redirect-back query params aren't pinned down with certainty from
-// this task alone, so this reads defensively: look for a few conventional
-// shapes (status=completed/failed/..., a reference/payment_request_id we
-// recognize) and fall back to a neutral "checking" state rather than
-// guessing a param name and silently failing to detect anything.
-function readRedirectState(params: URLSearchParams): RedirectState {
-  const paymentRequestId = params.get("payment_request_id") ?? params.get("reference");
-  if (!paymentRequestId) return null;
-
-  const status = (params.get("status") ?? params.get("payment_status") ?? "").toLowerCase();
-
-  if (["completed", "succeeded", "success", "paid"].includes(status)) return "success";
-  if (["failed", "cancelled", "canceled", "error"].includes(status)) return "failure";
-  if (["pending", "in_progress", "processing"].includes(status)) return "pending";
-
-  // We know an attempt happened (we have the reference) but can't tell the
-  // outcome from the params present — neutral state, not a guess.
-  return "pending";
+function Step({ n, title, children, i }: { n: number; title: string; children: ReactNode; i: number }) {
+  return (
+    <section aria-labelledby={`step-${n}`} className="anim-enter" style={{ "--i": i } as CSSProperties}>
+      <div className="flex items-center gap-3">
+        <span className="tabular-nums-money flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-primary text-[13px] font-bold text-white" aria-hidden="true">
+          {n}
+        </span>
+        <h2 id={`step-${n}`} className="text-[15px] font-bold text-brand-primary">
+          {title}
+        </h2>
+      </div>
+      <div className="mt-4">{children}</div>
+    </section>
+  );
 }
 
-function RedirectBanner({ state, onDismiss }: { state: RedirectState; onDismiss: () => void }) {
-  if (!state) return null;
+const TEXT_BUTTON = `inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${FOCUS}`;
 
-  const copy: Record<Exclude<RedirectState, null>, { bg: string; border: string; text: string; title: string; body: string }> = {
-    success: {
-      bg: "bg-green-50",
-      border: "border-green-300/50",
-      text: "text-green-900",
-      title: "Payment received",
-      body: "Thanks — we've received your payment attempt. Your balance will update here shortly once it's fully confirmed.",
-    },
-    failure: {
-      bg: "bg-red-50",
-      border: "border-red-300/50",
-      text: "text-red-900",
-      title: "Payment not completed",
-      body: "It looks like that attempt didn't go through — you weren't charged. You can try again below.",
-    },
-    pending: {
-      bg: "bg-amber-50",
-      border: "border-amber-300/40",
-      text: "text-amber-900",
-      title: "Checking your payment",
-      body: "We're confirming the status of your payment attempt. If it succeeded, your balance will update here shortly.",
-    },
-  };
+/**
+ * The receipt picker. Empty, it's one large target; once a file is chosen it shows a thumbnail the client can open
+ * full size, so they can check it's the right screenshot before sending. The native input stays for keyboard and
+ * screen-reader use.
+ */
+function ReceiptField({ file, onChange }: { file: File | null; onChange: (file: File | null) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const isImage = file?.type.startsWith("image/") ?? false;
 
-  const c = copy[state];
+  // A local URL for the chosen file, released when the file changes or the form goes away.
+  useEffect(() => {
+    if (!file) return setUrl(null);
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+
+  function clear() {
+    if (input.current) input.current.value = "";
+    onChange(null);
+  }
 
   return (
-    <div className={`flex items-start justify-between gap-3 rounded-xl border px-5 py-4 ${c.bg} ${c.border}`}>
-      <p className={`text-[13px] leading-relaxed ${c.text}`}>
-        <span className="font-bold">{c.title}.</span> {c.body}
+    <div>
+      <span id="receipt-label" className="text-[13px] font-semibold text-brand-primary">
+        Receipt
+      </span>
+      <input
+        ref={input}
+        id="receipt-input"
+        type="file"
+        required
+        accept="image/*,application/pdf"
+        aria-labelledby="receipt-label"
+        aria-describedby="receipt-hint"
+        tabIndex={file ? -1 : 0}
+        onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+        className="peer sr-only"
+      />
+
+      {!file ? (
+        <label
+          htmlFor="receipt-input"
+          className="mt-1.5 flex min-h-20 cursor-pointer items-center gap-4 rounded-xl border border-dashed border-brand-primary/25 bg-brand-bg/60 px-4 py-3.5 transition-colors hover:border-brand-primary/50 hover:bg-brand-bg peer-focus-visible:ring-2 peer-focus-visible:ring-brand-secondary peer-focus-visible:ring-offset-2"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-brand-primary ring-1 ring-inset ring-brand-border" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+              <path d="M12 16V4m0 0L7 9m5-5l5 5M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+            </svg>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-semibold text-brand-primary">Choose a screenshot, photo or PDF</span>
+            <span id="receipt-hint" className="block text-xs text-brand-text-muted">
+              Your payment confirmation, or a photo of the check or deposit slip. Up to 10 MB.
+            </span>
+          </span>
+        </label>
+      ) : (
+        <div className="anim-enter mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-brand-border bg-white p-3">
+          <button
+            type="button"
+            onClick={() => setPreviewing(true)}
+            className={`group relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-brand-bg ring-1 ring-inset ring-brand-border ${FOCUS}`}
+            aria-label={`Preview ${file.name}`}
+          >
+            {isImage && url ? (
+              <img src={url} alt="" className="h-full w-full object-cover object-top" />
+            ) : (
+              <span className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-status-bad" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6" />
+                </svg>
+                <span className="text-[10px] font-bold">PDF</span>
+              </span>
+            )}
+            <span className="absolute inset-0 flex items-center justify-center bg-brand-primary/55 text-white opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+              </svg>
+            </span>
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-semibold text-brand-primary">{file.name}</div>
+            <div className="text-xs text-brand-text-muted">{formatSize(file.size)}</div>
+          </div>
+          <div className="flex w-full flex-wrap gap-1 sm:w-auto">
+            <button type="button" onClick={() => setPreviewing(true)} className={`${TEXT_BUTTON} text-brand-primary hover:bg-brand-bg`}>
+              Preview
+            </button>
+            <button type="button" onClick={() => input.current?.click()} className={`${TEXT_BUTTON} text-brand-primary hover:bg-brand-bg`}>
+              Change
+            </button>
+            <button type="button" onClick={clear} className={`${TEXT_BUTTON} text-brand-text-muted hover:bg-status-bad-bg hover:text-status-bad`}>
+              Remove
+            </button>
+          </div>
+        </div>
+      )}
+
+      {previewing && file && url ? <ReceiptViewer file={file} url={url} onClose={() => setPreviewing(false)} /> : null}
+    </div>
+  );
+}
+
+/** How much the client sent. Starts at the balance; says plainly what happens when it's less or more. */
+function AmountField({
+  value,
+  onChange,
+  balanceCents,
+  amountCents,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  balanceCents: number;
+  amountCents: number | null;
+}) {
+  const hint =
+    value.trim() === ""
+      ? "Enter the amount you sent."
+      : amountCents === null
+        ? "Enter an amount in pesos, like 15000 or 15,000.50."
+        : amountCents < balanceCents
+          ? `That's part of the ${formatCents(balanceCents)} due. Once it's confirmed, ${formatCents(balanceCents - amountCents)} stays on the invoice.`
+          : amountCents > balanceCents
+            ? `That's ${formatCents(amountCents - balanceCents)} more than the ${formatCents(balanceCents)} due. We'll confirm the difference with you.`
+            : "The full balance. Change it if you paid only part of it.";
+  const invalid = value.trim() !== "" && amountCents === null;
+
+  return (
+    <label className="block text-[13px] font-semibold text-brand-primary">
+      Amount you sent
+      <span className="relative block sm:max-w-sm">
+        {/* FIELD puts the input 1.5 down, so the sign starts there too to stay centred on it. */}
+        <span className="pointer-events-none absolute bottom-0 left-3 top-1.5 flex items-center text-sm font-semibold text-brand-text-muted" aria-hidden="true">
+          ₱
+        </span>
+        <input
+          type="text"
+          inputMode="decimal"
+          required
+          autoComplete="off"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={invalid}
+          aria-describedby="amount-hint"
+          className={`${FIELD} tabular-nums-money pl-7 ${invalid ? "border-status-bad" : ""}`}
+        />
+      </span>
+      <span id="amount-hint" aria-live="polite" className={`mt-1.5 block text-xs font-normal ${invalid ? "text-status-bad" : "text-brand-text-muted"}`}>
+        {hint}
+      </span>
+    </label>
+  );
+}
+
+function Sent({ invoice, submission, onAnother }: { invoice: Invoice; submission: PaymentSubmission; onAnother: () => void }) {
+  return (
+    <div role="status" className="anim-enter rounded-2xl border border-status-ok-line bg-white px-6 py-7 sm:px-7">
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-status-ok-bg text-status-ok" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </span>
+      <h3 className="mt-4 text-base font-bold text-brand-primary">Thanks, we have your payment details</h3>
+      <p className="mt-1 max-w-[58ch] text-[13px] leading-relaxed text-brand-text-muted">
+        {submission.amountCents ? (
+          <>
+            <span className="tabular-nums-money font-semibold text-brand-primary">{formatCents(submission.amountCents)}</span> with reference{" "}
+          </>
+        ) : (
+          "Reference "
+        )}
+        <span className="whitespace-nowrap font-semibold text-brand-primary">{submission.referenceNumber}</span> for{" "}
+        {formatPeriod(invoice.year, invoice.month)}. We&apos;ll check that it arrived, then email you a receipt. You can follow it on the
+        Invoices page.
       </p>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className={`shrink-0 text-xs font-semibold ${c.text} opacity-70 hover:opacity-100`}
-      >
-        Dismiss
-      </button>
+      <div className="mt-5 flex flex-wrap gap-2.5">
+        <Link to="/invoices" className={SECONDARY_BUTTON}>
+          View invoices
+        </Link>
+        <button type="button" onClick={onAnother} className={`inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-brand-text-muted hover:text-brand-primary ${FOCUS}`}>
+          Report another payment
+        </button>
+      </div>
     </div>
   );
 }
 
 export default function Pay() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [overview, setOverview] = useState<BillingOverview | null>(null);
-  const [unpaidInvoices, setUnpaidInvoices] = useState<Invoice[] | null>(null);
+  const [searchParams] = useSearchParams();
+  const [overview, setOverview] = useState<BillingOverview | null>(() => lastSeen().overview ?? null);
+  const [invoices, setInvoices] = useState<Invoice[] | null>(() => lastSeen().invoices ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [selectedMethod, setSelectedMethod] = useState<HitPayMethod | null>(null);
-  const [redirecting, setRedirecting] = useState(false);
-  const [redirectError, setRedirectError] = useState<string | null>(null);
 
-  const redirectState = useMemo(() => readRedirectState(searchParams), [searchParams]);
-  const [dismissedRedirect, setDismissedRedirect] = useState(false);
+  // "Pay this invoice" on the Invoices page arrives with ?invoice=<id> to preselect it.
+  const [invoiceId, setInvoiceId] = useState(() => searchParams.get("invoice") ?? "");
+  const [referenceNumber, setReferenceNumber] = useState("");
+  // What the client typed for the amount, kept per invoice; until they type, the field shows that invoice's balance.
+  const [amountInput, setAmountInput] = useState<{ invoiceId: string; value: string } | null>(null);
+  const [receiptDownload, setReceiptDownload] = useState<"idle" | "busy" | "failed">("idle");
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ invoice: Invoice; submission: PaymentSubmission } | null>(null);
+  // An invoice already being checked hides the form until the client asks to send another payment for it.
+  const [another, setAnother] = useState(false);
+
+  async function load() {
+    const [overviewData, invoiceData] = await Promise.all([fetchBillingOverview(), fetchInvoices()]);
+    setOverview(overviewData);
+    setInvoices(invoiceData);
+  }
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      try {
-        const [overviewData, invoicesData] = await Promise.all([fetchBillingOverview(), fetchInvoices()]);
-        if (cancelled) return;
-        setOverview(overviewData);
-        const unpaid = invoicesData
-          .filter((i) => i.status === "Unpaid")
-          .sort((a, b) => a.year - b.year || a.month - b.month);
-        setUnpaidInvoices(unpaid);
-      } catch (err) {
-        if (cancelled) return;
-        setError(err instanceof ApiClientError ? err.message : "Failed to load payment details.");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-    };
+    load().catch((err) => setError(err instanceof ApiClientError ? err.message : "We couldn't load your balance. Please refresh the page."));
   }, []);
 
-  const visibleInvoices = unpaidInvoices?.slice(0, 2) ?? [];
-  const remainingCount = (unpaidInvoices?.length ?? 0) - visibleInvoices.length;
-  const remainingCents = unpaidInvoices
-    ? unpaidInvoices.slice(2).reduce((sum, inv) => sum + inv.amountCents, 0)
-    : 0;
+  const unpaid = (invoices ?? []).filter((i) => i.status === "Unpaid").sort((a, b) => a.year - b.year || a.month - b.month);
+  const selected = unpaid.find((i) => i.id === invoiceId) ?? unpaid.find((i) => !isChecking(i)) ?? unpaid[0] ?? null;
+  const methods = [...(overview?.paymentMethods ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+  const due = overview?.outstandingBalanceCents ?? 0;
+  const latest = selected?.submissions[0];
+  const showForm = selected && (!isChecking(selected) || another);
+  const amountValue = selected ? (amountInput?.invoiceId === selected.id ? amountInput.value : pesosInput(selected.balanceCents)) : "";
+  const amountCents = parsePesos(amountValue);
+  const latestPayment = (invoices ?? []).flatMap((i) => i.payments).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
 
-  const outstandingCents = overview?.outstandingBalanceCents ?? 0;
-  const feeCents = selectedMethod ? estimateFeeCents(selectedMethod, outstandingCents) : 0;
-  const totalCents = outstandingCents + feeCents;
-
-  async function handleContinue() {
-    if (!selectedMethod) return;
-    setRedirectError(null);
-    setRedirecting(true);
+  async function downloadLatestReceipt() {
+    if (!latestPayment) return;
+    setReceiptDownload("busy");
     try {
-      const { checkoutUrl } = await createHitPayPaymentRequest(selectedMethod);
-      window.location.href = checkoutUrl;
-    } catch (err) {
-      setRedirectError(
-        err instanceof ApiClientError ? err.message : "Failed to start payment. Please try again.",
-      );
-      setRedirecting(false);
+      saveBlob(await downloadReceiptPdf(latestPayment.id), `receipt-${latestPayment.receiptNumber}.pdf`);
+      setReceiptDownload("idle");
+    } catch {
+      setReceiptDownload("failed");
     }
   }
 
-  function dismissRedirectBanner() {
-    setDismissedRedirect(true);
-    const next = new URLSearchParams(searchParams);
-    next.delete("payment_request_id");
-    next.delete("reference");
-    next.delete("status");
-    next.delete("payment_status");
-    setSearchParams(next, { replace: true });
+  function chooseReceipt(file: File | null) {
+    setSubmitError(null);
+    if (file && file.size > MAX_RECEIPT_BYTES) {
+      setSubmitError("That file is over 10 MB. Please choose a smaller one, or take a screenshot instead.");
+      setReceipt(null);
+      return;
+    }
+    setReceipt(file);
   }
 
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!selected || !receipt || !referenceNumber.trim() || !amountCents) return;
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const submission = await submitPayment(selected.id, referenceNumber.trim(), amountCents, receipt);
+      setSent({ invoice: selected, submission });
+      setReferenceNumber("");
+      setAmountInput(null);
+      setReceipt(null);
+      setAnother(false);
+      await load();
+    } catch (err) {
+      setSubmitError(err instanceof ApiClientError ? err.message : "Your payment details didn't go through. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const methodGrid =
+    methods.length > 0 ? (
+      <div className="@container">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @xl:grid-cols-2">
+          {methods.map((method) => (
+            <div key={method.id} className="[&>article]:h-full">
+              <PaymentMethodCard method={method} />
+            </div>
+          ))}
+        </div>
+      </div>
+    ) : (
+      <p className="rounded-2xl border border-brand-border bg-white px-6 py-5 text-[13px] text-brand-text-muted">
+        We haven&apos;t added our payment details here yet. Please contact us and we&apos;ll tell you how to pay.
+      </p>
+    );
+
   return (
-    <div className="flex min-h-screen w-full bg-brand-bg">
-      <Sidebar />
+    <>
+      <h1 className="text-xl font-bold text-brand-primary">Pay</h1>
+      <p className="mt-1 max-w-[60ch] text-[13px] leading-relaxed text-brand-text-muted">
+        Send the payment with any of the methods below, then tell us about it here so we can confirm it and mark your
+        invoice paid.
+      </p>
 
-      <main className="min-w-0 max-w-[760px] flex-[999_1_820px] px-9 py-8">
-        <Link
-          to="/"
-          className="flex w-fit items-center gap-1.5 text-xs font-semibold text-brand-text-muted transition-colors hover:text-brand-primary"
-        >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-          Back to overview
-        </Link>
-        <h1 className="mt-1.5 text-xl font-bold text-brand-primary">Pay your balance</h1>
-
-        {loading ? (
-          <p className="mt-6 text-sm text-slate-400">Loading…</p>
-        ) : error ? (
-          <p className="mt-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>
-        ) : overview ? (
-          <div className="mt-6 flex flex-col gap-6">
-            {!dismissedRedirect && redirectState ? (
-              <RedirectBanner state={redirectState} onDismiss={dismissRedirectBanner} />
-            ) : null}
-
-            {/* Amount banner with itemized breakdown */}
-            <div className="flex flex-col gap-3.5 rounded-2xl bg-brand-primary px-6 py-5 animate-[riseIn_0.5s_cubic-bezier(0.25,0.46,0.45,0.94)_both]">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <span className="text-xs font-semibold text-indigo-200">You&apos;re paying</span>
-                <span className="tabular-nums-money text-[28px] font-bold text-white">
-                  {formatCents(outstandingCents)}
-                </span>
+      {error ? (
+        <p role="alert" className="mt-7 rounded-xl border border-status-bad-line bg-status-bad-bg px-4 py-3 text-[13px] text-status-bad">
+          {error}
+        </p>
+      ) : !overview || !invoices ? (
+        <div className="mt-7 flex flex-col gap-4" aria-hidden="true">
+          <div className="h-28 animate-pulse rounded-2xl bg-white" />
+          <div className="h-52 animate-pulse rounded-2xl bg-white/70" />
+        </div>
+      ) : unpaid.length === 0 ? (
+        <div className="mt-7 flex flex-col gap-9">
+          <div className="anim-enter flex items-start gap-4 rounded-2xl border border-brand-border bg-white px-6 py-5 sm:px-7">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-status-ok-bg text-status-ok" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              </svg>
+            </span>
+            <div>
+              <h2 className="text-[15px] font-bold text-brand-primary">You&apos;re all paid up</h2>
+              <p className="mt-0.5 text-[13px] text-brand-text-muted">
+                Nothing is due right now. Your next invoice is issued on {formatDate(overview.nextBillingDate)}.
+              </p>
+              {latestPayment ? (
+                <p className="mt-3 text-[13px] text-brand-text-muted">
+                  <button
+                    type="button"
+                    onClick={downloadLatestReceipt}
+                    disabled={receiptDownload === "busy"}
+                    className={`inline-flex min-h-6 items-center gap-1.5 rounded font-semibold text-brand-primary underline decoration-brand-primary/30 underline-offset-2 hover:decoration-brand-primary disabled:opacity-60 ${FOCUS}`}
+                  >
+                    <DownloadIcon />
+                    {receiptDownload === "busy" ? "Preparing…" : `Download your latest receipt (${latestPayment.receiptNumber})`}
+                  </button>
+                  {receiptDownload === "failed" ? <span role="alert" className="ml-2 text-status-bad">That didn&apos;t download. Please try again.</span> : null}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <section aria-labelledby="methods-heading" className="anim-enter" style={{ "--i": 1 } as CSSProperties}>
+            <h2 id="methods-heading" className="text-sm font-bold text-brand-primary">
+              How to pay
+            </h2>
+            <p className="mt-0.5 text-[13px] text-brand-text-muted">For when your next invoice arrives.</p>
+            <div className="mt-4">{methodGrid}</div>
+          </section>
+        </div>
+      ) : (
+        <div className="mt-7 flex flex-col gap-10">
+          {/* What's owed: the total, and each invoice in it when there's more than one. */}
+          <div className="anim-enter rounded-2xl bg-brand-primary px-6 py-6 text-white sm:px-7">
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+              <div>
+                <div className="text-xs font-semibold text-on-brand-muted">Amount due</div>
+                <div className="tabular-nums-money mt-0.5 text-[32px] font-bold leading-none">{formatCents(due)}</div>
               </div>
-              {unpaidInvoices && unpaidInvoices.length > 0 ? (
-                <>
-                  <div className="h-px bg-white/10" />
-                  <div className="flex flex-col gap-1.5">
-                    {visibleInvoices.map((invoice) => (
-                      <div key={invoice.id} className="flex items-center justify-between text-xs text-indigo-100">
-                        <span>{formatPeriod(invoice.year, invoice.month)}</span>
-                        <span className="tabular-nums-money">{formatCents(invoice.amountCents)}</span>
+              {unpaid.length === 1 ? (
+                <div className="text-[13px] text-on-brand sm:text-right">
+                  {formatPeriod(unpaid[0].year, unpaid[0].month)}
+                  <div className="text-xs text-on-brand-muted">
+                    {invoiceNumber(unpaid[0])}
+                    {unpaid[0].paidCents > 0 ? `, ${formatCents(unpaid[0].paidCents)} of ${formatCents(unpaid[0].amountCents)} paid` : ""}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            {unpaid.length > 1 ? (
+              <ul className="mt-5 divide-y divide-white/10 border-t border-white/10">
+                {unpaid.map((invoice) => (
+                  <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 text-[13px]">
+                    <span className="text-on-brand">
+                      {formatPeriod(invoice.year, invoice.month)} <span className="text-xs text-on-brand-muted">{invoiceNumber(invoice)}</span>
+                    </span>
+                    <span className="tabular-nums-money font-semibold">
+                      {formatCents(invoice.balanceCents)}
+                      {invoice.paidCents > 0 ? <span className="ml-1.5 text-xs font-normal text-on-brand-muted">left</span> : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+
+          <Step n={1} title="Send the payment" i={1}>
+            {methodGrid}
+          </Step>
+
+          <Step n={2} title={!sent && selected && isChecking(selected) && !another ? "Payment sent" : "Tell us you've paid"} i={2}>
+            {sent ? (
+              <Sent invoice={sent.invoice} submission={sent.submission} onAnother={() => setSent(null)} />
+            ) : (
+              <div className="rounded-2xl border border-brand-border bg-white">
+                {unpaid.length > 1 ? (
+                  <fieldset className="border-b border-brand-border px-6 py-5 sm:px-7">
+                    <legend className="text-[13px] font-semibold text-brand-primary">Which invoice is this for?</legend>
+                    <div className="mt-2.5 flex flex-col gap-2">
+                      {unpaid.map((invoice) => {
+                        const status = invoiceTone(invoice);
+                        const checked = selected?.id === invoice.id;
+                        return (
+                          <label
+                            key={invoice.id}
+                            className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-secondary ${
+                              checked ? "border-brand-primary bg-brand-bg/70" : "border-brand-border hover:border-brand-primary/40"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="invoice"
+                              value={invoice.id}
+                              checked={checked}
+                              onChange={() => {
+                                setInvoiceId(invoice.id);
+                                setAnother(false);
+                              }}
+                              className="h-4 w-4 accent-brand-primary"
+                            />
+                            <span className="min-w-0 flex-1 text-[13px] font-semibold text-brand-primary">
+                              {formatPeriod(invoice.year, invoice.month)}
+                            </span>
+                            {status.tone !== "unpaid" ? <Chip tone={status.tone}>{status.label}</Chip> : null}
+                            <span className="tabular-nums-money text-[13px] font-semibold text-brand-primary">{formatCents(invoice.balanceCents)}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ) : null}
+
+                {selected && latest?.status === "Rejected" ? (
+                  <div className="mx-6 mt-6 rounded-xl border border-status-bad-line bg-status-bad-bg p-4 sm:mx-7 sm:p-5">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-status-bad" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round">
+                          <path d="M12 7v6M12 17h.01" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0 pt-0.5">
+                        <h3 className="text-sm font-bold text-status-bad">We couldn&apos;t confirm your last payment</h3>
+                        <p className="mt-1 text-[13px] leading-relaxed text-status-bad">
+                          {latest.reviewNote ? (
+                            <>
+                              <span className="font-semibold">Reason:</span> {sentence(latest.reviewNote)}
+                            </>
+                          ) : (
+                            "We couldn't match it to a payment we received."
+                          )}
+                        </p>
                       </div>
-                    ))}
-                    {remainingCount > 0 ? (
-                      <div className="flex items-center justify-between text-xs text-indigo-200">
-                        <span>
-                          + {remainingCount} more unpaid invoice{remainingCount === 1 ? "" : "s"}
-                        </span>
-                        <span className="tabular-nums-money">{formatCents(remainingCents)}</span>
+                    </div>
+                    <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg bg-white/70 px-4 py-3 sm:grid-cols-4">
+                      {latest.amountCents ? (
+                        <div>
+                          <dt className="text-xs text-brand-text-muted">Amount</dt>
+                          <dd className="tabular-nums-money mt-0.5 text-[13px] font-semibold text-brand-primary">{formatCents(latest.amountCents)}</dd>
+                        </div>
+                      ) : null}
+                      <div className="min-w-0">
+                        <dt className="text-xs text-brand-text-muted">Reference</dt>
+                        <dd className="mt-0.5 break-all text-[13px] font-semibold text-brand-primary">{latest.referenceNumber}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-brand-text-muted">Sent</dt>
+                        <dd className="mt-0.5 text-[13px] font-semibold text-brand-primary">{formatDate(latest.submittedAt)}</dd>
+                      </div>
+                      {latest.reviewedAt ? (
+                        <div>
+                          <dt className="text-xs text-brand-text-muted">Reviewed</dt>
+                          <dd className="mt-0.5 text-[13px] font-semibold text-brand-primary">{formatDate(latest.reviewedAt)}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                    <p className="mt-3 text-[13px] leading-relaxed text-status-bad">
+                      The invoice is still unpaid. Check the reference number and the amount, then send the details again below.
+                    </p>
+                  </div>
+                ) : null}
+
+                {selected && isChecking(selected) && latest ? (
+                  <div className="px-6 py-6 sm:px-7">
+                    <div className="flex items-start gap-4">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-status-info-bg text-brand-primary" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round">
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M12 7.5V12l3 2" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0 pt-0.5">
+                        <h3 className="text-base font-bold text-brand-primary">We&apos;re checking your payment</h3>
+                        <p className="mt-1 max-w-[58ch] text-[13px] leading-relaxed text-brand-text-muted">
+                          The {formatPeriod(selected.year, selected.month)} invoice shows as paid once it&apos;s confirmed. There&apos;s nothing
+                          more you need to do.
+                        </p>
+                      </div>
+                    </div>
+
+                    <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl bg-brand-bg px-4 py-3.5 sm:grid-cols-4">
+                      {latest.amountCents ? (
+                        <div>
+                          <dt className="text-xs text-brand-text-muted">Amount</dt>
+                          <dd className="tabular-nums-money mt-0.5 text-sm font-semibold text-brand-primary">{formatCents(latest.amountCents)}</dd>
+                        </div>
+                      ) : null}
+                      <div className="min-w-0">
+                        <dt className="text-xs text-brand-text-muted">Reference</dt>
+                        <dd className="mt-0.5 break-all text-sm font-semibold text-brand-primary">{latest.referenceNumber}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-brand-text-muted">Sent</dt>
+                        <dd className="mt-0.5 text-sm font-semibold text-brand-primary">{formatDate(latest.submittedAt)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-brand-text-muted">Invoice</dt>
+                        <dd className="mt-0.5 whitespace-nowrap text-sm font-semibold text-brand-primary">{invoiceNumber(selected)}</dd>
+                      </div>
+                    </dl>
+
+                    {!another ? (
+                      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <span className="text-[13px] text-brand-text-muted">Sent the wrong details, or paid in parts?</span>
+                        <button type="button" onClick={() => setAnother(true)} className={SECONDARY_BUTTON}>
+                          Send another payment
+                        </button>
                       </div>
                     ) : null}
                   </div>
-                </>
-              ) : null}
-            </div>
+                ) : null}
 
-            {outstandingCents === 0 ? (
-              <p className="rounded-xl border border-brand-border bg-white px-5 py-4 text-[13px] text-brand-text-muted">
-                You&apos;re all paid up — there&apos;s nothing outstanding right now.
-              </p>
-            ) : (
-              <>
-                {/* Step 1: choose method */}
-                <div className="flex flex-col gap-3.5 animate-[riseIn_0.5s_cubic-bezier(0.25,0.46,0.45,0.94)_0.08s_both]">
-                  <div className="flex items-baseline gap-2.5">
-                    <span className="tabular-nums-money flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-sky-100 text-xs font-bold text-brand-secondary">
-                      1
-                    </span>
-                    <span className="text-sm font-bold text-brand-primary">Choose how to pay</span>
-                  </div>
-
-                  <div className="ml-8 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {METHOD_ORDER.map((method) => {
-                      const meta = METHOD_META[method];
-                      const selected = method === selectedMethod;
-                      return (
-                        <button
-                          key={method}
-                          type="button"
-                          onClick={() => setSelectedMethod(method)}
-                          className={`flex items-center gap-2.5 rounded-xl border-[1.5px] bg-white p-3.5 text-left transition-colors ${
-                            selected ? "border-brand-primary bg-brand-bg" : "border-brand-border hover:border-brand-secondary"
-                          }`}
-                        >
-                          <span
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
-                            style={{ backgroundColor: meta.bg }}
-                          >
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={meta.fg} strokeWidth={2}>
-                              {meta.path}
-                            </svg>
-                          </span>
-                          <span
-                            className={`text-[13px] font-semibold ${selected ? "text-brand-primary" : "text-brand-text-muted"}`}
-                          >
-                            {meta.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Step 2: fee preview + confirm */}
-                {selectedMethod ? (
-                  <div className="flex flex-col gap-3.5 animate-[riseIn_0.5s_cubic-bezier(0.25,0.46,0.45,0.94)_both]">
-                    <div className="flex items-baseline gap-2.5">
-                      <span className="tabular-nums-money flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-green-100 text-xs font-bold text-brand-accent-strong">
-                        2
-                      </span>
-                      <span className="text-sm font-bold text-brand-primary">Review &amp; pay</span>
-                    </div>
-
-                    <div className="ml-8 flex flex-col gap-3.5 rounded-2xl border border-brand-border bg-white px-6 py-5">
-                      <div className="flex items-center justify-between text-[13px]">
-                        <span className="text-brand-text-muted">Outstanding balance</span>
-                        <span className="tabular-nums-money font-semibold text-brand-primary">
-                          {formatCents(outstandingCents)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[13px]">
-                        <span className="text-brand-text-muted">Processing fee ({METHOD_META[selectedMethod].label}, estimated)</span>
-                        <span className="tabular-nums-money font-semibold text-brand-primary">
-                          {formatCents(feeCents)}
-                        </span>
-                      </div>
-                      <div className="h-px bg-brand-bg" />
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-brand-primary">Total charged on HitPay</span>
-                        <span className="tabular-nums-money text-lg font-bold text-brand-primary">
-                          {formatCents(totalCents)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-slate-400">
-                        This fee is an estimate shown for your convenience — HitPay calculates the exact amount
-                        charged when your payment request is created, which may differ very slightly from this
-                        preview.
+                {showForm ? (
+                  <form onSubmit={handleSubmit} className={`flex flex-col gap-5 px-6 pb-6 sm:px-7 ${isChecking(selected) ? "border-t border-brand-border pt-5" : "pt-5"}`}>
+                    {unpaid.length === 1 ? (
+                      <p className="text-[13px] text-brand-text-muted">
+                        For the {formatPeriod(selected.year, selected.month)} invoice,{" "}
+                        <span className="tabular-nums-money font-semibold text-brand-primary">{formatCents(selected.balanceCents)}</span>
+                        {selected.paidCents > 0 ? ` left of ${formatCents(selected.amountCents)}` : " due"}.
                       </p>
+                    ) : null}
 
-                      {redirectError ? (
-                        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700">
-                          {redirectError}
-                        </p>
-                      ) : null}
+                    <AmountField
+                      value={amountValue}
+                      onChange={(value) => setAmountInput({ invoiceId: selected.id, value })}
+                      balanceCents={selected.balanceCents}
+                      amountCents={amountCents}
+                    />
 
-                      <button
-                        type="button"
-                        onClick={handleContinue}
-                        disabled={redirecting}
-                        className="mt-1 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-brand-gold font-bold text-brand-primary transition-colors hover:bg-brand-gold-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 sm:w-fit sm:px-8"
-                      >
-                        {redirecting ? "Redirecting…" : "Continue to payment"}
+                    <label className="block text-[13px] font-semibold text-brand-primary">
+                      Reference number
+                      <input
+                        type="text"
+                        required
+                        maxLength={100}
+                        autoComplete="off"
+                        value={referenceNumber}
+                        onChange={(e) => setReferenceNumber(e.target.value)}
+                        aria-describedby="reference-hint"
+                        className={`${FIELD} sm:max-w-sm`}
+                      />
+                      <span id="reference-hint" className="mt-1.5 block text-xs font-normal text-brand-text-muted">
+                        On your transfer confirmation. For a check, use the check number.
+                      </span>
+                    </label>
+
+                    <ReceiptField file={receipt} onChange={chooseReceipt} />
+
+                    {submitError ? (
+                      <p role="alert" className="rounded-xl border border-status-bad-line bg-status-bad-bg px-4 py-3 text-[13px] text-status-bad">
+                        {submitError}
+                      </p>
+                    ) : null}
+
+                    <div>
+                      <button type="submit" disabled={submitting || !receipt || !referenceNumber.trim() || !amountCents} className={`${PAY_BUTTON} w-full sm:w-auto`}>
+                        {submitting ? "Sending…" : "Send payment details"}
                       </button>
                     </div>
-                  </div>
+                  </form>
                 ) : null}
-              </>
+              </div>
             )}
-          </div>
-        ) : null}
-      </main>
-    </div>
+          </Step>
+        </div>
+      )}
+    </>
   );
 }

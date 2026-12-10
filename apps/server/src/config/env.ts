@@ -52,22 +52,11 @@ const envSchema = z.object({
   // the same S3-compatible bucket already configured for object storage.
   DO_API_TOKEN: z.string().min(1),
   DO_DROPLET_ID: z.string().min(1),
-  // HitPay payment gateway credentials (Task 3+). HITPAY_API_KEY is the
-  // Business API Key used as the X-BUSINESS-API-KEY header when calling
-  // HitPay's payment-requests API. HITPAY_WEBHOOK_SALT is the webhook salt
-  // used to verify the HMAC signature on incoming HitPay webhook callbacks
-  // (Task 4+). Both are per-environment: sandbox keys for dev/test, real
-  // production keys for go-live — see hitpayConstants.ts for sandbox setup.
-  HITPAY_API_KEY: z.string().min(1),
-  HITPAY_WEBHOOK_SALT: z.string().min(1),
-  // Base origin of the billing SPA (apps/billing), a SEPARATE host from
-  // PUBLIC_SITE_URL/VITE_PUBLIC_SITE_URL (apps/web, the main marketing
-  // site) — billing.icpfnetengineering.com in production, port 5174 in dev
-  // (see apps/billing/vite.config.ts's strictPort). Used to build the
-  // post-checkout redirect URL back to the billing app's /pay route; there
-  // is no other source of truth for this origin, so it's required rather
-  // than inventing a fallback onto the wrong app's URL.
-  BILLING_APP_URL: z.string().url(),
+  // Storage included in the Spaces plan, in GiB. Spaces has no hard cap (extra storage is billed per GiB), so the
+  // overview shows file storage against this allowance rather than against a limit.
+  SPACES_INCLUDED_GB: z.coerce.number().positive().default(250),
+  // The client billing site, linked from billing emails.
+  BILLING_SITE_URL: z.string().url().default("https://billing.icpfnetengineering.com"),
 });
 
 const parsed = envSchema.safeParse(process.env);

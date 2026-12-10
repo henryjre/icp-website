@@ -14,9 +14,9 @@
 // Do not extend this with roles/permissions — there is exactly one
 // superadmin concept in this system.
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router";
-import { ApiClientError, login as loginRequest } from "./api";
+import { ApiClientError, SESSION_EXPIRED_EVENT, login as loginRequest } from "./api";
 
 const TOKEN_STORAGE_KEY = "icp_admin_token";
 
@@ -49,6 +49,8 @@ function clearStoredToken(): void {
 
 interface AuthContextValue {
   token: string | null;
+  /** True when the last session ended because the server rejected the token, not because of Sign out. */
+  expired: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
 }
@@ -58,18 +60,33 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => readStoredToken());
 
+  const [expired, setExpired] = useState(false);
+
   const login = useCallback(async (email: string, password: string) => {
     const { token: newToken } = await loginRequest(email, password);
     writeStoredToken(newToken);
+    setExpired(false);
     setToken(newToken);
   }, []);
 
   const logout = useCallback(() => {
     clearStoredToken();
+    setExpired(false);
     setToken(null);
   }, []);
 
-  const value = useMemo<AuthContextValue>(() => ({ token, login, logout }), [token, login, logout]);
+  // A rejected token ends the session wherever it's noticed; RequireAuth then sends the admin to sign in.
+  useEffect(() => {
+    function onExpired() {
+      clearStoredToken();
+      setExpired(true);
+      setToken(null);
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
+  const value = useMemo<AuthContextValue>(() => ({ token, expired, login, logout }), [token, expired, login, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -90,11 +107,11 @@ export { ApiClientError };
  * this component.
  */
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { token } = useAuth();
+  const { token, expired } = useAuth();
   const location = useLocation();
 
   if (!token) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    return <Navigate to="/login" state={{ from: location, expired }} replace />;
   }
 
   return <>{children}</>;

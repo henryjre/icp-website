@@ -2,11 +2,19 @@ import type { Invoice } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { sendInvoiceGeneratedMail } from "../../lib/mail.js";
+import { BILLING_START_MONTH, dueBillingYears } from "./period.js";
 
-const BACKFILL_START_YEAR = 2026;
-const BACKFILL_START_MONTH = 3; // March 2026
+export interface LineItem {
+  label: string;
+  amountCents: number;
+}
 
-export async function getCurrentSubscriptionAmountCents(): Promise<number> {
+// The items stored on a SubscriptionConfig or Invoice, or null for rows from before line items existed.
+export function readLineItems(value: Prisma.JsonValue | null): LineItem[] | null {
+  return Array.isArray(value) && value.length > 0 ? (value as unknown as LineItem[]) : null;
+}
+
+async function getCurrentSubscription() {
   const config = await prisma.subscriptionConfig.findFirst({
     orderBy: { effectiveFrom: "desc" },
   });
@@ -15,16 +23,24 @@ export async function getCurrentSubscriptionAmountCents(): Promise<number> {
     throw new Error("No SubscriptionConfig row found — subscription amount has not been seeded");
   }
 
-  return config.amountCents;
+  return config;
 }
 
-export async function generateInvoiceForMonth(year: number, month: number): Promise<Invoice> {
-  const amountCents = await getCurrentSubscriptionAmountCents();
+export async function getCurrentSubscriptionAmountCents(): Promise<number> {
+  return (await getCurrentSubscription()).amountCents;
+}
+
+// Creates the invoice for the billing year starting April `year`; returns the existing one if it's already there.
+export async function generateInvoiceForYear(year: number): Promise<Invoice> {
+  const month = BILLING_START_MONTH;
+  const config = await getCurrentSubscription();
+  const amountCents = config.amountCents;
 
   let invoice: Invoice;
   try {
     invoice = await prisma.invoice.create({
-      data: { year, month, amountCents, status: "Unpaid" },
+      // Snapshot the items so later price changes never rewrite this invoice's breakdown.
+      data: { year, month, amountCents, items: config.items ?? Prisma.JsonNull, status: "Unpaid" },
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -50,50 +66,36 @@ export async function generateInvoiceForMonth(year: number, month: number): Prom
   return invoice;
 }
 
-export async function backfillInvoicesSinceMarch2026(): Promise<Invoice[]> {
-  const now = new Date();
+// Creates every invoice that is due by now and missing, so a server that was down on April 30 catches up.
+export async function generateDueInvoices(now = new Date()): Promise<Invoice[]> {
   const invoices: Invoice[] = [];
-
-  let year = BACKFILL_START_YEAR;
-  let month = BACKFILL_START_MONTH;
-
-  while (year < now.getFullYear() || (year === now.getFullYear() && month <= now.getMonth() + 1)) {
-    invoices.push(await generateInvoiceForMonth(year, month));
-
-    month += 1;
-    if (month > 12) {
-      month = 1;
-      year += 1;
-    }
-  }
-
+  for (const year of dueBillingYears(now)) invoices.push(await generateInvoiceForYear(year));
   return invoices;
 }
 
+/** What's still owed: each unpaid invoice's total less the payments already confirmed toward it. */
 export async function getOutstandingBalanceCents(): Promise<number> {
-  const result = await prisma.invoice.aggregate({
-    _sum: { amountCents: true },
+  const unpaid = await prisma.invoice.findMany({
     where: { status: "Unpaid" },
+    select: { amountCents: true, payments: { select: { amountCents: true } } },
   });
-
-  return result._sum.amountCents ?? 0;
+  return unpaid.reduce((sum, invoice) => sum + Math.max(0, invoice.amountCents - invoice.payments.reduce((s, p) => s + p.amountCents, 0)), 0);
 }
 
 /**
- * Snapshots the invoices that are unpaid *right now*, for use when creating
- * a HitPay payment request. This snapshot (invoice IDs + total) is stored on
- * the `PaymentRequestSnapshot` row and is what the webhook handler later
- * marks paid — NOT a fresh "find all unpaid invoices" query run again at
- * webhook time. That distinction matters: the monthly invoice-generation
- * cron (`cron.ts`) can create a brand-new unpaid invoice in the window
- * between payment-request creation and webhook delivery, and a webhook
- * handler that re-queries "whatever's unpaid now" would incorrectly mark
- * that new, never-paid-for invoice as paid too. See hitpayWebhookHandler.ts.
+ * Which invoice years each subscription amount was billed for. An invoice takes the amount in force when it was
+ * created, so it belongs to the newest amount set at or before its createdAt.
  */
-export async function getUnpaidInvoicesSnapshot(): Promise<{ invoiceIds: string[]; totalCents: number }> {
-  const unpaid = await prisma.invoice.findMany({ where: { status: "Unpaid" }, select: { id: true, amountCents: true } });
-  return {
-    invoiceIds: unpaid.map((i) => i.id),
-    totalCents: unpaid.reduce((sum, i) => sum + i.amountCents, 0),
-  };
+export function invoiceYearsByAmount(
+  configs: { id: string; effectiveFrom: Date }[],
+  invoices: { year: number; createdAt: Date }[],
+): Map<string, number[]> {
+  const newestFirst = [...configs].sort((a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime());
+  const years = new Map(configs.map((c) => [c.id, [] as number[]]));
+  for (const invoice of invoices) {
+    const config = newestFirst.find((c) => c.effectiveFrom <= invoice.createdAt);
+    if (config) years.get(config.id)!.push(invoice.year);
+  }
+  for (const list of years.values()) list.sort((a, b) => a - b);
+  return years;
 }

@@ -13,8 +13,13 @@ export interface DoStats {
 export type DoStatsFetchImpl = () => Promise<DoStats>;
 
 const CACHE_TTL_MS = 45_000;
+// Past the TTL but within this window, the last value is served at once while a refresh runs behind it.
+const STALE_MS = 10 * 60_000;
+// One deadline for the whole DigitalOcean + Spaces round, so a slow API can't hold the request open.
+const FETCH_TIMEOUT_MS = 10_000;
 
 let cache: { value: DoStats; fetchedAt: number } | null = null;
+let inFlight: Promise<DoStats> | null = null;
 
 /**
  * Test-only escape hatch: clears the in-memory cache so each test can start
@@ -22,6 +27,7 @@ let cache: { value: DoStats; fetchedAt: number } | null = null;
  */
 export function __resetDoStatsCacheForTest(): void {
   cache = null;
+  inFlight = null;
 }
 
 /**
@@ -39,14 +45,24 @@ export async function getCachedDoStats(
 ): Promise<DoStats> {
   const fetchImpl = options.fetchImpl ?? fetchDoStatsFromDigitalOcean;
 
-  const now = Date.now();
-  if (cache && now - cache.fetchedAt < CACHE_TTL_MS) {
+  const age = cache ? Date.now() - cache.fetchedAt : Infinity;
+  if (cache && age < CACHE_TTL_MS) return cache.value;
+
+  // Concurrent callers share one refresh.
+  inFlight ??= fetchImpl()
+    .then((value) => {
+      cache = { value, fetchedAt: Date.now() };
+      return value;
+    })
+    .finally(() => {
+      inFlight = null;
+    });
+
+  if (cache && age < STALE_MS) {
+    inFlight.catch(() => {}); // a failed background refresh keeps the stale value; the next call retries
     return cache.value;
   }
-
-  const value = await fetchImpl();
-  cache = { value, fetchedAt: now };
-  return value;
+  return inFlight;
 }
 
 // ---------------------------------------------------------------------------
@@ -84,8 +100,9 @@ const spacesClient = new S3Client({
   forcePathStyle: false,
 });
 
-async function doApiGet(path: string): Promise<unknown> {
+async function doApiGet(path: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`${DO_API_BASE}${path}`, {
+    signal,
     headers: {
       Authorization: `Bearer ${env.DO_API_TOKEN}`,
     },
@@ -115,7 +132,7 @@ function latestMetricValue(metricsResponse: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-async function fetchDropletMetric(metricName: string, dropletId: string): Promise<number | null> {
+async function fetchDropletMetric(metricName: string, dropletId: string, signal: AbortSignal): Promise<number | null> {
   const end = Math.floor(Date.now() / 1000);
   const start = end - 300; // last 5 minutes, take the most recent point
   const query = new URLSearchParams({
@@ -124,7 +141,7 @@ async function fetchDropletMetric(metricName: string, dropletId: string): Promis
     end: String(end),
   });
 
-  const response = await doApiGet(`/monitoring/metrics/droplet/${metricName}?${query.toString()}`);
+  const response = await doApiGet(`/monitoring/metrics/droplet/${metricName}?${query.toString()}`, signal);
   return latestMetricValue(response);
 }
 
@@ -135,7 +152,7 @@ async function fetchDropletMetric(metricName: string, dropletId: string): Promis
  * of non-idle time over an interval: sum every mode's value at two points,
  * then (total_delta - idle_delta) / total_delta.
  */
-async function fetchCpuUsagePercent(dropletId: string): Promise<number | null> {
+async function fetchCpuUsagePercent(dropletId: string, signal: AbortSignal): Promise<number | null> {
   const end = Math.floor(Date.now() / 1000);
   const start = end - 300;
   const query = new URLSearchParams({
@@ -144,7 +161,7 @@ async function fetchCpuUsagePercent(dropletId: string): Promise<number | null> {
     end: String(end),
   });
 
-  const response = (await doApiGet(`/monitoring/metrics/droplet/cpu?${query.toString()}`)) as any;
+  const response = (await doApiGet(`/monitoring/metrics/droplet/cpu?${query.toString()}`, signal)) as any;
   const result = response?.data?.result;
   if (!Array.isArray(result) || result.length === 0) return null;
 
@@ -179,7 +196,7 @@ async function fetchCpuUsagePercent(dropletId: string): Promise<number | null> {
   return Math.min(100, Math.max(0, usagePercent));
 }
 
-async function fetchSpacesUsedBytes(): Promise<number> {
+async function fetchSpacesUsedBytes(signal: AbortSignal): Promise<number> {
   let totalBytes = 0;
   let continuationToken: string | undefined;
 
@@ -189,6 +206,7 @@ async function fetchSpacesUsedBytes(): Promise<number> {
         Bucket: env.S3_BUCKET,
         ContinuationToken: continuationToken,
       }),
+      { abortSignal: signal },
     );
 
     for (const object of page.Contents ?? []) {
@@ -203,16 +221,17 @@ async function fetchSpacesUsedBytes(): Promise<number> {
 
 export async function fetchDoStatsFromDigitalOcean(): Promise<DoStats> {
   const dropletId = env.DO_DROPLET_ID;
+  const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
 
   const [droplet, cpuPercent, memoryTotalBytes, memoryAvailableBytes, diskTotalBytes, diskFreeBytes, spacesUsedBytes] =
     await Promise.all([
-      doApiGet(`/droplets/${dropletId}`),
-      fetchCpuUsagePercent(dropletId),
-      fetchDropletMetric("memory_total", dropletId),
-      fetchDropletMetric("memory_available", dropletId),
-      fetchDropletMetric("filesystem_size", dropletId),
-      fetchDropletMetric("filesystem_free", dropletId),
-      fetchSpacesUsedBytes(),
+      doApiGet(`/droplets/${dropletId}`, signal),
+      fetchCpuUsagePercent(dropletId, signal),
+      fetchDropletMetric("memory_total", dropletId, signal),
+      fetchDropletMetric("memory_available", dropletId, signal),
+      fetchDropletMetric("filesystem_size", dropletId, signal),
+      fetchDropletMetric("filesystem_free", dropletId, signal),
+      fetchSpacesUsedBytes(signal),
     ]);
 
   const size = (droplet as any)?.droplet?.size;

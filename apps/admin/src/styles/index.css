@@ -31,13 +31,96 @@
   font-feature-settings: "tnum";
 }
 
-@keyframes riseIn {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* ---------------------------------------------------------------------------
+   Motion. Operate surface: motion explains a change, it never makes anyone wait.
+   One curve for arrivals; exits are instant or the browser's crossfade.
+   --------------------------------------------------------------------------- */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+}
+@keyframes backdrop-in {
+  from { opacity: 0; }
+}
+@keyframes fill {
+  from { transform: scaleX(0); }
+}
+@keyframes drawer-in {
+  from { transform: translateX(-100%); }
+}
+@keyframes drawer-out {
+  to { transform: translateX(-100%); }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+/* Both ends spelled out: inset() can't interpolate to the implicit `none`, it would jump halfway instead. */
+@keyframes reveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 var(--rest, 0%) 0 0); }
+}
+@keyframes fade {
+  from { opacity: 0; }
+}
+
+/* Content arriving after a load or a state change. --i staggers siblings (capped by the caller). */
+.anim-enter {
+  animation: enter 360ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+.anim-dialog { animation: dialog-in 280ms var(--ease-out) both; }
+.anim-backdrop { animation: backdrop-in 200ms ease-out both; }
+.anim-drawer { animation: drawer-in 300ms var(--ease-out) both; }
+/* Exits are quicker than entrances and accelerate away. */
+.anim-drawer-out { animation: drawer-out 220ms cubic-bezier(0.4, 0, 1, 1) both; }
+.anim-backdrop-out { animation: fade-out 220ms ease-in both; }
+
+/* One continuous sweep from the left edge to where the bar ends. */
+.anim-reveal { animation: reveal 900ms var(--ease-out) 120ms both; }
+
+/* Bars and meters grow from their start to show how far along something is. */
+.anim-fill {
+  transform-origin: left center;
+  animation: fill 700ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+
+/* A press dips the control so the click registers before the result does. */
+button:not(:disabled):active,
+a.inline-flex:active {
+  transform: translateY(1px);
+}
+
+/* Route changes (Link viewTransition): the page crossfades and the sidebar's active pill slides. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+::view-transition-group(nav-active) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-group(*) {
+  animation-timing-function: var(--ease-out);
+}
+
+/* Reduced motion keeps every state change readable as a fade, without travel. */
+@media (prefers-reduced-motion: reduce) {
+  .anim-enter,
+  .anim-dialog { animation-name: fade; animation-duration: 160ms; animation-delay: 0ms; }
+  .anim-fill { animation: none; }
+  .anim-drawer { animation: fade 160ms ease-out both; }
+  .anim-drawer-out { animation: fade-out 160ms ease-in both; }
+  .anim-reveal { animation: none; }
+  button:not(:disabled):active,
+  a.inline-flex:active { transform: none; }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation-duration: 0s !important; }
 }
