@@ -22,8 +22,8 @@ const CELL =
   "relative h-11 cursor-pointer rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40";
 const CELL_IDLE = "text-brand-primary hover:bg-brand-highlight";
 const CELL_ON = "bg-brand-primary text-white";
-// Gold dot under "now": today in the day grid, this month / this year in the others.
-const NOW_DOT = "after:absolute after:bottom-1.5 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-brand-gold";
+// Thin outline on "now": today in the day grid, this month / this year in the others.
+const NOW_RING = "ring-1 ring-inset ring-brand-primary/35";
 const VIEW_IN = "animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none";
 
 const DAY_CLASSES = {
@@ -36,7 +36,7 @@ const DAY_CLASSES = {
   cell: "flex-1 p-0 text-center",
   day: "relative mx-auto grid size-9 cursor-pointer place-items-center rounded-lg text-sm font-semibold text-brand-primary transition-colors hover:bg-brand-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40",
   day_selected: "!bg-brand-primary !text-white",
-  day_today: NOW_DOT,
+  day_today: NOW_RING,
   day_outside: "!font-normal !text-brand-text-muted/50",
 };
 
@@ -114,7 +114,7 @@ export function DatePicker({
                     {format(month, "MMMM")}
                   </button>
                 )}
-                <button type="button" onClick={() => setView("years")} aria-label="Choose year" className={`${TITLE_BTN} text-brand-secondary`}>
+                <button type="button" onClick={() => setView("years")} aria-label="Choose year" className={`${TITLE_BTN} text-brand-primary`}>
                   {format(month, "yyyy")}
                 </button>
               </>
@@ -153,7 +153,7 @@ export function DatePicker({
                       setShownMonth(d);
                       setView("days");
                     }}
-                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${isSameMonth(d, today) ? NOW_DOT : ""}`}
+                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${isSameMonth(d, today) ? NOW_RING : ""}`}
                   >
                     {format(d, "MMM")}
                   </button>
@@ -174,7 +174,7 @@ export function DatePicker({
                       setShownMonth(setYear(month, y));
                       setView("months");
                     }}
-                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${y === today.getFullYear() ? NOW_DOT : ""}`}
+                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${y === today.getFullYear() ? NOW_RING : ""}`}
                   >
                     {y}
                   </button>
