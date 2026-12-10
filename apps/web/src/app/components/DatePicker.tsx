@@ -22,8 +22,8 @@ const CELL =
   "relative h-11 cursor-pointer rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40";
 const CELL_IDLE = "text-brand-primary hover:bg-brand-highlight";
 const CELL_ON = "bg-brand-primary text-white";
-// Thin outline on "now": today in the day grid, this month / this year in the others.
-const NOW_RING = "ring-1 ring-inset ring-brand-primary/35";
+// "Now" (today, this month, this year) in brand blue; the number stays navy because blue text on white is too faint.
+const CELL_NOW = "bg-brand-secondary/15 text-brand-primary ring-1 ring-inset ring-brand-secondary hover:bg-brand-secondary/25";
 const VIEW_IN = "animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none";
 
 const DAY_CLASSES = {
@@ -36,7 +36,7 @@ const DAY_CLASSES = {
   cell: "flex-1 p-0 text-center",
   day: "relative mx-auto grid size-9 cursor-pointer place-items-center rounded-lg text-sm font-semibold text-brand-primary transition-colors hover:bg-brand-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40",
   day_selected: "!bg-brand-primary !text-white",
-  day_today: NOW_RING,
+  day_today: "ring-1 ring-inset ring-brand-secondary not-aria-selected:bg-brand-secondary/15",
   day_outside: "!font-normal !text-brand-text-muted/50",
 };
 
@@ -66,7 +66,8 @@ export function DatePicker({
   const selected = value ? toDate(value) : undefined;
   const text = selected ? format(selected, "MMM d, yyyy") : placeholder;
   const today = new Date();
-  const pageStart = month.getFullYear() - (month.getFullYear() % YEARS_PER_PAGE);
+  // The year grid pages on its own, so paging never changes the year you picked.
+  const [pageStart, setPageStart] = useState(0);
 
   const openChange = (next: boolean) => {
     if (next) {
@@ -79,8 +80,14 @@ export function DatePicker({
     if (d) onChange(format(d, "yyyy-MM-dd"));
     setOpen(false);
   };
-  const step = (dir: 1 | -1) =>
-    setShownMonth((m) => (view === "days" ? addMonths(m, dir) : addYears(m, dir * (view === "months" ? 1 : YEARS_PER_PAGE))));
+  const step = (dir: 1 | -1) => {
+    if (view === "years") setPageStart((p) => p + dir * YEARS_PER_PAGE);
+    else setShownMonth((m) => (view === "days" ? addMonths(m, dir) : addYears(m, dir)));
+  };
+  const showYears = () => {
+    setPageStart(month.getFullYear() - (month.getFullYear() % YEARS_PER_PAGE));
+    setView("years");
+  };
   const stepLabel = { days: "month", months: "year", years: `${YEARS_PER_PAGE} years` }[view];
 
   return (
@@ -114,7 +121,7 @@ export function DatePicker({
                     {format(month, "MMMM")}
                   </button>
                 )}
-                <button type="button" onClick={() => setView("years")} aria-label="Choose year" className={`${TITLE_BTN} text-brand-primary`}>
+                <button type="button" onClick={showYears} aria-label="Choose year" className={`${TITLE_BTN} text-brand-primary`}>
                   {format(month, "yyyy")}
                 </button>
               </>
@@ -143,7 +150,7 @@ export function DatePicker({
             <div className="grid grid-cols-3 gap-1.5">
               {MONTHS.map((m) => {
                 const d = setMonth(month, m);
-                const on = selected && isSameMonth(d, selected);
+                const on = m === month.getMonth();
                 return (
                   <button
                     key={m}
@@ -153,7 +160,7 @@ export function DatePicker({
                       setShownMonth(d);
                       setView("days");
                     }}
-                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${isSameMonth(d, today) ? NOW_RING : ""}`}
+                    className={`${CELL} ${on ? CELL_ON : isSameMonth(d, today) ? CELL_NOW : CELL_IDLE}`}
                   >
                     {format(d, "MMM")}
                   </button>
@@ -164,7 +171,7 @@ export function DatePicker({
           {view === "years" && (
             <div className="grid grid-cols-3 gap-1.5">
               {Array.from({ length: YEARS_PER_PAGE }, (_, i) => pageStart + i).map((y) => {
-                const on = selected?.getFullYear() === y;
+                const on = y === month.getFullYear();
                 return (
                   <button
                     key={y}
@@ -174,7 +181,7 @@ export function DatePicker({
                       setShownMonth(setYear(month, y));
                       setView("months");
                     }}
-                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${y === today.getFullYear() ? NOW_RING : ""}`}
+                    className={`${CELL} ${on ? CELL_ON : y === today.getFullYear() ? CELL_NOW : CELL_IDLE}`}
                   >
                     {y}
                   </button>
