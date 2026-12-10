@@ -17,4 +17,11 @@
 [data-sonner-toast] [data-close-button]:hover {
   opacity: 1;
 }
-npm
+/* iOS zooms the page when a field under 16px is focused. Unlayered, so it beats Tailwind's text-sm on touch screens; desktop keeps its sizes. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
