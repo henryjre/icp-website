@@ -29,6 +29,7 @@ export default defineConfig({
       { text: "Onboarding", link: "/onboarding/register-with-invite-code" },
       { text: "Projects", link: "/projects/view-projects" },
       { text: "Elements", link: "/precast-elements/view-element-details" },
+      { text: "Stage Records", link: "/stage-records/record-a-stage" },
     ],
     sidebar: [
       {
@@ -55,6 +56,7 @@ export default defineConfig({
           { text: "Edit project details", link: "/projects/edit-project-details" },
           { text: "Upload or replace the general plan", link: "/projects/upload-or-replace-general-plan" },
           { text: "Manage project documents", link: "/projects/manage-project-documents" },
+          { text: "Choose who can edit stage records", link: "/projects/choose-who-can-edit-stage-records" },
         ],
       },
       {
@@ -65,6 +67,13 @@ export default defineConfig({
           { text: "Edit a precast element", link: "/precast-elements/edit-precast-element" },
           { text: "Scan or share QR links", link: "/precast-elements/scan-or-share-qr-link" },
           { text: "Upload test results and plans", link: "/precast-elements/upload-test-results-and-plan-documents" },
+        ],
+      },
+      {
+        text: "Stage Records",
+        items: [
+          { text: "Record a stage", link: "/stage-records/record-a-stage" },
+          { text: "Summary sheet and Excel", link: "/stage-records/summary-sheet-and-excel" },
         ],
       },
       {

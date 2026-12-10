@@ -25,10 +25,15 @@ The element page may show:
 - Status: Casted, Inspected, Received or Installed.
 - Casting date.
 - Test results.
-- Stage Records, with tabs for Pre-Delivery Inspection, Delivery Receiving, Installation and Summary. The Summary tab shows everything recorded for the element and has a **Download Excel** button.
+- Stage Records for Pre-Delivery Inspection, Delivery Receiving and Installation. See [Record a stage](/stage-records/record-a-stage).
+- A **Summary** of everything recorded, with a **Download Excel** button. See [View the summary sheet](/stage-records/summary-sheet-and-excel).
 - Plan documents.
 - QR code or share link.
 - Activity history, if your role allows it.
+
+## Find your way back
+
+The path at the top of the page shows **Projects**, the project, the batch and the element. Select any of them to go back to that page. On a phone, the path is shortened: tap **⋯** to see the batch, the project and **Projects**.
 
 ## Expected result
 

@@ -10,7 +10,7 @@ Use this when you need to know what each account type can do.
 | --- | --- |
 | Admin | Manages users, invite codes, projects, precast elements, documents, and deletion. |
 | Editor | Updates projects, precast elements, documents, and confidential files. |
-| Client | Views allowed project and element information. |
+| Client | Views allowed project and element information. Can record stages on projects they are assigned to. |
 
 ## Common access rules
 
@@ -21,6 +21,8 @@ Use this when you need to know what each account type can do.
 - Activity history is visible only to admins and editors.
 - Creating projects and creating precast elements is admin-only.
 - Editing projects, elements, and documents is available to admins and editors.
+- Recording stages (inspection, delivery and installation) is available to admins, editors, and users assigned to that project. See [Choose who can edit stage records](/projects/choose-who-can-edit-stage-records).
+- Anyone who can open an element can view its summary sheet and download the Excel file.
 
 ## How admins change a role
 
