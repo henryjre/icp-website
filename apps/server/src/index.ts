@@ -1,6 +1,7 @@
 import { env } from "./config/env.js";
 import { createApp } from "./app.js";
 import { prisma } from "./lib/prisma.js";
+import { scheduleUploadSweep } from "./modules/stages/uploads.js";
 
 const app = createApp();
 let isShuttingDown = false;
@@ -9,6 +10,7 @@ const server = app.listen(env.PORT, async () => {
   console.log(`API server listening on http://localhost:${env.PORT}`);
   try {
     await prisma.$queryRaw`SELECT 1`;
+    scheduleUploadSweep();
     if (typeof process.send === "function") {
       process.send("ready");
     }

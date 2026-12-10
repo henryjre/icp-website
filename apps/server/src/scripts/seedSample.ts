@@ -6,7 +6,7 @@ import { prisma } from "../lib/prisma.js";
 import { hashPassword } from "../lib/password.js";
 import { toBase62 } from "../utils/base62.js";
 
-const SAMPLE_PASSWORD = "Sample123!"; // local demo accounts only
+const SAMPLE_PASSWORD = "password123"; // local demo accounts only
 const PROJECTS = ["Marikina Drainage Improvement", "Pasig Riverside Catch Basins", "Quezon City Drainage Program"];
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 
@@ -62,8 +62,8 @@ const installed = (date: string, batch: string, cb: number): StageSeed => ({
   stage: "INSTALLATION",
   date,
   rows: [
-    { batch, catchBasinNumber: `CB-${cb}`, direction: "N", isEndPart: false, remarks: "Aligned with road centerline" },
-    { batch, catchBasinNumber: `CB-${cb + 1}`, direction: "E", isEndPart: true, remarks: "End of run" },
+    { batch, catchBasinNumber: `CB-${cb}`, direction: "North", isEndPart: false, remarks: "Aligned with road centerline" },
+    { batch, catchBasinNumber: `CB-${cb + 1}`, direction: "East", isEndPart: true, remarks: "End of run" },
   ],
 });
 
@@ -135,7 +135,7 @@ async function main() {
   const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
   const admin = adminEmail ? await prisma.user.findUnique({ where: { email: adminEmail } }) : null;
   if (!admin) throw new Error("Run seed:admin first (ADMIN_EMAIL user not found).");
-  const sampleAdmin = await upsertUser("admin.sample@icp.test", "Sample Admin", "admin");
+  const sampleAdmin = await upsertUser("sample@test.com", "Sample Admin", "admin");
   const editor = await upsertUser("editor.sample@icp.test", "Maria Reyes (Sample Editor)", "editor");
   const client = await upsertUser("client.sample@icp.test", "City Engineer (Sample Client)", "client");
 

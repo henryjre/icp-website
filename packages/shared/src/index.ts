@@ -7,7 +7,6 @@ export type ProjectStatus = "Completed" | "Ongoing";
 
 export type ElementStatus = "Casted" | "Inspected" | "Received" | "Installed";
 export type StageType = "PRE_DELIVERY_INSPECTION" | "DELIVERY_RECEIVING" | "INSTALLATION";
-export type CardinalDirection = "N" | "E" | "S" | "W";
 
 export type ActivityType =
   | "created"
@@ -329,7 +328,7 @@ export interface InstallationRowDTO {
   id: string;
   batch: string;
   catchBasinNumber: string;
-  direction: CardinalDirection;
+  direction: string;
   isEndPart: boolean;
   remarks: string | null;
 }
@@ -404,7 +403,7 @@ export interface SaveInstallationRequestDTO {
   rows: Array<{
     batch: string;
     catchBasinNumber: string;
-    direction: CardinalDirection;
+    direction: string;
     isEndPart: boolean;
     remarks?: string;
   }>;

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import type { Prisma } from "@prisma/client";
 import type { StageType } from "@icp/shared";
 import { prisma } from "../../lib/prisma.js";
@@ -7,7 +8,7 @@ import { optionalAuthGuard } from "../../middleware/optionalAuthGuard.js";
 import { authGuard } from "../../middleware/authGuard.js";
 import { assertCanEditProjectStages, canEditProjectStages } from "../_shared/permissions.js";
 import { HttpError } from "../../utils/httpError.js";
-import { createPresignedUploadUrl, removeObject } from "../../lib/s3.js";
+import { createPresignedUploadUrl, objectSize, removeObject } from "../../lib/s3.js";
 import { env } from "../../config/env.js";
 import { buildSummarySheet } from "./summary.js";
 import { toXlsxBuffer } from "./xlsx.js";
@@ -15,6 +16,7 @@ import { mapStageRecord } from "../_shared/mappers.js";
 import { elementIdParamSchema } from "../documents/schemas.js";
 import {
   assertKeysUnderPrefix,
+  MAX_UPLOAD_SIZE_BYTES,
   stageBodySchemas,
   stageParamSchema,
   stageUploadUrlBodySchema,
@@ -46,6 +48,16 @@ const include = {
   install: true,
   photos: true,
 } satisfies Prisma.StageRecordInclude;
+
+const EXPIRED_UPLOAD = "Some attached files are no longer available. Remove them and attach them again.";
+// Exports build a workbook and QR code on every call and need no sign-in, so cap them per visitor.
+const exportLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Too many downloads. Try again in a minute." },
+});
 
 const sanitizeName = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, "_");
 const toDate = (value: string) => new Date(`${value}T00:00:00.000Z`);
@@ -123,6 +135,7 @@ elementsStagesRouter.get(
 
 elementsStagesRouter.get(
   "/:elementId/stages/summary.xlsx",
+  exportLimiter,
   optionalAuthGuard,
   asyncHandler(async (req, res) => {
     const { elementId } = elementIdParamSchema.parse(req.params);
@@ -148,6 +161,7 @@ elementsStagesRouter.post(
     }
     const key = `${stageKeyPrefix(element.projectId, element.shortToken)}${Date.now()}-${sanitizeName(fileName)}`;
     const uploadUrl = await createPresignedUploadUrl({ key, mimeType });
+    await prisma.pendingUpload.create({ data: { s3Key: key } });
     return res.json({ uploadUrl, s3Key: key, expiresInSeconds: env.S3_PRESIGNED_EXPIRES_SECONDS });
   }),
 );
@@ -171,6 +185,23 @@ elementsStagesRouter.put(
     assertKeysUnderPrefix(newKeys, prefix);
     if (new Set(newKeys).size !== newKeys.length) throw new HttpError(400, "Duplicate file in upload.");
 
+    // Files this save adds (not kept from before) must be real, unclaimed uploads within the size limit.
+    // The client reports sizes, but a presigned PUT accepts any size, so check what S3 actually stored.
+    const [ownedPhotos, ownedDocs] = await Promise.all([
+      prisma.stagePhoto.findMany({ where: { s3Key: { in: newKeys } }, select: { s3Key: true } }),
+      prisma.document.findMany({ where: { s3Key: { in: newKeys } }, select: { s3Key: true } }),
+    ]);
+    const owned = new Set([...ownedPhotos, ...ownedDocs].map((f) => f.s3Key));
+    const fresh = newKeys.filter((k) => !owned.has(k));
+    const sizes = await Promise.all(fresh.map(objectSize));
+    if (sizes.some((size) => size === null)) throw new HttpError(400, EXPIRED_UPLOAD);
+    const tooBig = fresh.filter((_, i) => sizes[i]! > MAX_UPLOAD_SIZE_BYTES);
+    if (tooBig.length) {
+      await removeKeys(tooBig);
+      await prisma.pendingUpload.deleteMany({ where: { s3Key: { in: tooBig } } });
+      throw new HttpError(400, "Files must be 25 MB or smaller.");
+    }
+
     const { record, status, oldKeys } = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "Element" WHERE "id" = ${elementId} FOR UPDATE`;
       const current = await tx.element.findUniqueOrThrow({ where: { id: elementId } });
@@ -180,6 +211,9 @@ elementsStagesRouter.put(
       if (!canSaveStage(stage, current.status, existing)) {
         throw new HttpError(409, "Record the previous stage first.");
       }
+      // Claim the new files. A count short means the sweep removed one (or it was never issued), so don't save a record pointing at nothing.
+      const claimed = await tx.pendingUpload.deleteMany({ where: { s3Key: { in: fresh } } });
+      if (claimed.count !== fresh.length) throw new HttpError(400, EXPIRED_UPLOAD);
 
       const prior = await tx.stageRecord.findUnique({ where: { elementId_stage: { elementId, stage } } });
       const oldKeys = prior ? await recordKeys(tx, prior.id) : [];

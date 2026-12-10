@@ -1,10 +1,9 @@
 import { lazy, Suspense, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Calendar, ChevronDown, FileText, ImageIcon, Loader2, Pencil, Plus, RefreshCw, Trash2, User, X } from "lucide-react";
+import { Calendar, FileText, ImageIcon, Loader2, Pencil, Plus, RefreshCw, Trash2, User, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { formatInstallationLocation } from "@icp/shared";
 import type {
-  CardinalDirection,
   InspectionRowDTO,
   InstallationRowDTO,
   ProjectDocumentDTO,
@@ -32,7 +31,7 @@ export interface Row {
   repairDate: string;
   repairPhotos: StagePhotoValue[];
   cb: string;
-  direction: CardinalDirection;
+  direction: string;
   isEndPart: boolean;
 }
 
@@ -49,8 +48,6 @@ export const STAGE_META: Record<StageType, { name: string; dateLabel: string; pe
   DELIVERY_RECEIVING: { name: "Delivery Receiving", dateLabel: "Delivery Date", person: "Received by", photos: "Delivery photos", doc: "Delivery Receipt", noun: "assessment" },
   INSTALLATION: { name: "Installation", dateLabel: "Installation Date", noun: "location" },
 };
-
-const DIRECTIONS: Record<CardinalDirection, string> = { N: "North", E: "East", S: "South", W: "West" };
 
 let rowSeq = 0;
 const newRowId = () => `new-${++rowSeq}`;
@@ -75,7 +72,7 @@ export function fromRecord(record: StageRecordDTO): Draft {
         repairDate: x.repairDate?.slice(0, 10) ?? "",
         repairPhotos: x.repairPhotos?.map(toPhotoValue) ?? [],
         cb: x.catchBasinNumber ?? "",
-        direction: x.direction ?? "N",
+        direction: x.direction ?? "",
         isEndPart: x.isEndPart ?? false,
       };
     }),
@@ -136,10 +133,10 @@ function Kv({ label, value, tone = "", className = "" }: { label: string; value:
 // Lazy so the viewer stays out of the element page's main chunk, as in PrecastElementDetail.
 const DocumentViewer = lazy(() => import("../DocumentViewer").then((mod) => ({ default: mod.DocumentViewer })));
 
-type Viewing = { id: string; name: string; mimeType: string; getUrl: () => Promise<string> };
+export type Viewing = { id: string; name: string; mimeType: string; getUrl: () => Promise<string> };
 
 // Opens a stage file in the shared full-screen DocumentViewer.
-function FileViewer({ file, onClose }: { file: Viewing | null; onClose: () => void }) {
+export function FileViewer({ file, onClose }: { file: Viewing | null; onClose: () => void }) {
   const doc: ProjectDocumentDTO | null = file && {
     id: file.id, name: file.name, mimeType: file.mimeType, category: "TEST_RESULT", scope: "ELEMENT",
     type: file.mimeType === "application/pdf" ? "PDF" : "OTHER", size: "", uploadedBy: "", date: "", isConfidential: false,
@@ -218,7 +215,7 @@ function BatchCard({ stage, row, actions }: { stage: StageType; row: Row; action
       <>
         <Kv label="Catch Basin Number" value={formatInstallationLocation(row.cb, row.isEndPart)} />
         <Kv label="Batch" value={row.batch} />
-        <Kv label="Cardinal Direction" value={DIRECTIONS[row.direction]} />
+        <Kv label="Cardinal Direction" value={row.direction} />
         <Kv label="End part" value={row.isEndPart ? "Yes" : "No"} />
       </>
     );
@@ -282,7 +279,7 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
   const reduce = useReducedMotion();
   const uid = useId();
   const [r, setR] = useState(() => ({
-    ...(initial ?? { id: newRowId(), batch: defaultBatch, note: "", repairDate: "", repairPhotos: [], cb: "", direction: "N" as CardinalDirection, isEndPart: false }),
+    ...(initial ?? { id: newRowId(), batch: defaultBatch, note: "", repairDate: "", repairPhotos: [], cb: "", direction: "", isEndPart: false }),
     passed: initial ? String(initial.passed) : "",
     bad: initial ? String(initial.bad) : "0",
   }));
@@ -298,6 +295,7 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
     if (!r.batch.trim()) return void toast.error("Enter the batch.");
     if (stage === "INSTALLATION") {
       if (!r.cb.trim()) return void toast.error("Enter the catch basin number.");
+      if (!r.direction.trim()) return void toast.error("Enter the cardinal direction.");
     } else {
       if (![passed, badQty].every((n) => Number.isInteger(n) && n >= 0)) return void toast.error("Quantities must be whole numbers of 0 or more.");
       if (passed + badQty === 0) return void toast.error("Enter at least one piece.");
@@ -311,6 +309,7 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
       bad: badQty,
       note: r.note.trim(),
       cb: r.cb.trim(),
+      direction: r.direction.trim(),
       repairDate: failed ? r.repairDate : "",
       repairPhotos: failed ? r.repairPhotos : [],
     });
@@ -348,12 +347,7 @@ function EntryCard({ stage, elementId, initial, defaultBatch, submitLabel, fromH
         {batchField(false)}
         {field(
           "Cardinal Direction",
-          <span className="relative block">
-            <select value={r.direction} onChange={(e) => set({ direction: e.target.value as CardinalDirection })} className={`${INPUT} appearance-none pr-9 cursor-pointer`}>
-              {Object.entries(DIRECTIONS).map(([v, name]) => <option key={v} value={v}>{name}</option>)}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" aria-hidden />
-          </span>,
+          <input value={r.direction} maxLength={60} placeholder="North" onChange={(e) => set({ direction: e.target.value })} className={INPUT} />,
         )}
         <div className="grid min-w-0 content-start gap-0.5">
           <small id={`${uid}-end`} className={LABEL}>End part</small>

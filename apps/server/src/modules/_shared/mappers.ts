@@ -246,7 +246,7 @@ export async function mapStageRecord(record: StageRecordFull): Promise<StageReco
             id: r.id,
             batch: r.batch,
             catchBasinNumber: r.catchBasinNumber,
-            direction: r.direction,
+            direction: r.direction ?? "",
             isEndPart: r.isEndPart,
             remarks: r.remarks,
           }));

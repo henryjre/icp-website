@@ -55,7 +55,7 @@ test("impossible dates rejected", () => {
 });
 test("installation strips photos and pdf", () => {
   const r = installationBodySchema.safeParse({
-    date: "2026-01-02", rows: [{ batch: "1", catchBasinNumber: "5", direction: "N", isEndPart: false }], photos: [photo()], pdf: photo(),
+    date: "2026-01-02", rows: [{ batch: "1", catchBasinNumber: "5", direction: "North", isEndPart: false }], photos: [photo()], pdf: photo(),
   });
   assert.equal(r.success, true);
   assert.equal("photos" in r.data!, false);

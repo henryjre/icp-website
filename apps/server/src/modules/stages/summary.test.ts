@@ -37,7 +37,7 @@ test("receiving row printed", () =>
   ));
 test("installation row printed", () =>
   assert.deepEqual(
-    section([rec("INSTALLATION", { install: [{ batch: "3", catchBasinNumber: "CB-12", isEndPart: true, direction: "E", remarks: null, sortOrder: 0 }] })], 2).rows[0],
+    section([rec("INSTALLATION", { install: [{ batch: "3", catchBasinNumber: "CB-12", isEndPart: true, direction: "East", legacyDirection: null, remarks: null, sortOrder: 0 }] })], 2).rows[0],
     ["CB-12 + E", "3", "East", ""],
   ));
 test("formula text stays text", async () => {

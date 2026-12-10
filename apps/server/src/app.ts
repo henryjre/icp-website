@@ -8,6 +8,8 @@ import { prisma } from "./lib/prisma.js";
 
 export function createApp() {
   const app = express();
+  // nginx sits in front: take the client IP from its X-Forwarded-For, so rate limits apply per visitor, not to everyone at once.
+  app.set("trust proxy", 1);
 
   app.use(cors());
   app.use(express.json({ limit: "10mb" }));

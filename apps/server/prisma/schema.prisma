@@ -382,7 +382,9 @@ model InstallationRow {
   sortOrder        Int
   batch            String
   catchBasinNumber String
-  direction        CardinalDirection
+  // Free text typed by whoever records the installation (e.g. "North", "Facing Rizal Ave.").
+  direction        String?            @map("directionText")
+  legacyDirection  CardinalDirection? @map("direction") // legacy, unused: the old N/E/S/W picker
   isEndPart        Boolean           @default(false)
   remarks          String?
 
@@ -406,4 +408,12 @@ model StagePhoto {
 
   @@index([stageRecordId])
   @@index([inspectionRowId])
+}
+
+// Stage files uploaded but not yet saved to a record. Save claims a row; the sweep deletes rows (and their S3 objects) left unclaimed.
+model PendingUpload {
+  s3Key     String   @id
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }

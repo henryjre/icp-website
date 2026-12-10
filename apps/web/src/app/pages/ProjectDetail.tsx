@@ -30,7 +30,7 @@ import {
   File,
   Search,
 } from "lucide-react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion, useInView } from "motion/react";
 import { apiClient, ApiClientError } from "../lib/api/client";
 import { clearDraft, getDraft, setDraft } from "../lib/drafts/store";
 import { QRCodeDisplay } from "../components/QRCodeDisplay";
@@ -274,6 +274,11 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
   const [searchLoading, setSearchLoading] = useState(false);
   const [planPreviewUrl, setPlanPreviewUrl] = useState<string | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
+  const [planFailed, setPlanFailed] = useState(false);
+  const loadedPlanIdRef = useRef<string | null>(null);
+  const planHeadingRef = useRef<HTMLDivElement | null>(null);
+  // Load the preview once the plan section nears the screen. The section nav's active tab is no signal: on tall screens the plan shows while "Details" is active.
+  const planInView = useInView(planHeadingRef, { once: true, margin: "200px" });
   const [replacingPlan, setReplacingPlan] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<{ title: string; description: string; onConfirm: () => Promise<void> } | null>(null);
@@ -342,19 +347,23 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
   const additionalProjectDocuments = project?.projectDocuments.filter((doc) => doc.category !== "PROJECT_PLAN") ?? [];
 
   useEffect(() => {
-    if (activeTab !== "plan" || !projectId || !isSignedIn || !generalPlanDocument) { setPlanPreviewUrl(null); return; }
+    if (!projectId || !isSignedIn || !generalPlanDocument) { loadedPlanIdRef.current = null; setPlanPreviewUrl(null); return; }
+    // Fetch once per plan document, then keep it: scrolling to another section must not drop the preview.
+    if (!planInView || loadedPlanIdRef.current === generalPlanDocument.id) return;
+    loadedPlanIdRef.current = generalPlanDocument.id;
     const run = async () => {
-      setPlanLoading(true);
+      setPlanLoading(true); setPlanFailed(false);
       try {
         const url = await apiClient.getProjectDocumentDownloadUrl(projectId, generalPlanDocument.id);
         setPlanPreviewUrl(url);
       } catch (err) {
-        setPlanPreviewUrl(null);
+        loadedPlanIdRef.current = null; // try again next time the section comes into view
+        setPlanPreviewUrl(null); setPlanFailed(true);
         setError(err instanceof ApiClientError ? err.message : "Failed to load general plan preview");
       } finally { setPlanLoading(false); }
     };
     void run();
-  }, [activeTab, projectId, isSignedIn, generalPlanDocument?.id]);
+  }, [planInView, projectId, isSignedIn, generalPlanDocument?.id]);
 
   useEffect(() => {
     if (!projectId) {
@@ -936,8 +945,13 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
           whileInView="visible"
           viewport={VIEWPORT}
         >
-          <div className="flex items-center justify-between gap-4">
+          <div ref={planHeadingRef} className="flex items-center justify-between gap-4">
             <SectionHeading icon={Layers} label="General Plan" />
+            {/* Outside the plan-exists block: projects created without a plan upload their first one through it too. */}
+            {canEdit && (
+              <input ref={replacePlanInputRef} type="file" accept={GENERAL_PLAN_ACCEPT} className="hidden" disabled={replacingPlan}
+                onChange={(e) => { const file = e.target.files?.[0]; if (file) void replaceGeneralPlan(file); e.currentTarget.value = ""; }} />
+            )}
             {isSignedIn && generalPlanDocument && (
               <div className="hidden md:flex items-center gap-2 mb-2">
                 <button
@@ -956,8 +970,6 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                     <Upload className="w-3.5 h-3.5" /> {replacingPlan ? "Replacing…" : "Replace Plan"}
                   </button>
                 )}
-                <input ref={replacePlanInputRef} type="file" accept={GENERAL_PLAN_ACCEPT} className="hidden" disabled={replacingPlan}
-                  onChange={(e) => { const file = e.target.files?.[0]; if (file) void replaceGeneralPlan(file); e.currentTarget.value = ""; }} />
               </div>
             )}
           </div>
@@ -979,11 +991,21 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
             <div className="mt-4 bg-white border border-dashed border-brand-border rounded-2xl p-8 text-center">
               <Layers className="w-8 h-8 text-brand-muted mx-auto mb-2 opacity-40" />
               <p className="text-brand-muted text-sm">No general plan uploaded for this project yet.</p>
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={replacingPlan}
+                  onClick={() => replacePlanInputRef.current?.click()}
+                  className="mt-4 min-h-11 px-4 py-2 rounded-lg bg-brand-primary text-white text-sm font-medium inline-flex items-center justify-center gap-1.5 hover:bg-brand-primary-hover transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" /> {replacingPlan ? "Uploading…" : "Upload General Plan"}
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-4">
               <div className="h-[65svh] min-h-[420px] max-h-[640px] rounded-2xl overflow-hidden border border-brand-border/50 shadow-sm">
-                {planLoading ? (
+                {planLoading || (!planPreviewUrl && !planFailed) ? (
                   <div className="h-full bg-brand-primary/5 flex items-center justify-center">
                     <div className="flex flex-col items-center gap-3">
                       <div className="w-8 h-8 border-2 border-brand-primary/20 border-t-brand-primary rounded-full animate-spin" />

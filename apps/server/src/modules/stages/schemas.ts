@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { HttpError } from "../../utils/httpError.js";
 
-const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
+export const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
 
 export const stageParamSchema = z.object({
   projectId: z.string().min(1),
@@ -83,7 +83,7 @@ export const installationBodySchema = z.object({
     z.object({
       batch,
       catchBasinNumber: z.string().trim().min(1).max(30),
-      direction: z.enum(["N", "E", "S", "W"]),
+      direction: z.string().trim().min(1).max(60),
       isEndPart: z.boolean(),
       remarks: text.optional(),
     }),

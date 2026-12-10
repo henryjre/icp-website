@@ -1,10 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import type { IScannerControls } from "@zxing/browser";
-import { AlertCircle, Camera, CheckCircle2, QrCode, RefreshCw } from "lucide-react";
+import { AlertCircle, Camera, CheckCircle2, Flashlight, FlashlightOff, QrCode, RefreshCw } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Modal } from "./Modal";
 
 type ScannerState = "initializing" | "scanning" | "invalid" | "success" | "error";
+
+const PROMPT = "Point the camera at an ICP element QR code.";
+const INVALID_CLEAR_MS = 2000;
+// Past this the camera is most likely waiting on a permission prompt (easy to miss in Firefox's address bar) or a slow webcam.
+const SLOW_START_MS = 4000;
+const CAMERA: MediaStreamConstraints = {
+  audio: false,
+  video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+};
+
+// Chrome on Android ships a native QR detector, far faster than decoding in JS; Safari and Firefox have none, so zxing stays as the fallback.
+type NativeDetector = { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
+type NativeDetectorClass = { new (options: { formats: string[] }): NativeDetector; getSupportedFormats: () => Promise<string[]> };
+async function nativeQrDetector(): Promise<NativeDetector | null> {
+  const Detector = (window as unknown as { BarcodeDetector?: NativeDetectorClass }).BarcodeDetector;
+  if (!Detector) return null;
+  try {
+    return (await Detector.getSupportedFormats()).includes("qr_code") ? new Detector({ formats: ["qr_code"] }) : null;
+  } catch {
+    return null;
+  }
+}
 
 interface MobileQrScannerProps {
   open: boolean;
@@ -66,10 +87,13 @@ export function MobileQrScanner({
   publicSiteOrigin,
 }: MobileQrScannerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const controlsRef = useRef<IScannerControls | null>(null);
+  const controlsRef = useRef<{ stop: () => void } | null>(null);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
   const handledResultRef = useRef(false);
   const [state, setState] = useState<ScannerState>("initializing");
   const [message, setMessage] = useState("Starting rear camera…");
+  // null: this camera has no light to switch.
+  const [torch, setTorch] = useState<boolean | null>(null);
   const [attempt, setAttempt] = useState(0);
   const shouldReduceMotion = useReducedMotion();
 
@@ -77,6 +101,11 @@ export function MobileQrScanner({
     if (!open) return;
 
     let cancelled = false;
+    let invalidTimer = 0;
+    let started = false;
+    const slowTimer = window.setTimeout(() => {
+      if (!cancelled && !started) setMessage("Still waiting for the camera. If your browser is asking for camera access, allow it.");
+    }, SLOW_START_MS);
     handledResultRef.current = false;
     setState("initializing");
     setMessage("Starting rear camera…");
@@ -88,72 +117,121 @@ export function MobileQrScanner({
       const stream = videoRef.current?.srcObject;
       if (stream instanceof MediaStream) stream.getTracks().forEach((track) => track.stop());
       if (videoRef.current) videoRef.current.srcObject = null;
+      trackRef.current = null;
+      setTorch(null);
+    };
+
+    const onText = (text: string, stopScanning: () => void) => {
+      if (cancelled || handledResultRef.current) return;
+      const path = recognizedElementPath(text, publicSiteOrigin);
+      window.clearTimeout(invalidTimer);
+      if (!path) {
+        setState("invalid");
+        setMessage("This isn’t an ICP element QR code. Keep the code inside the frame.");
+        // Back to the prompt once the wrong code has been out of view for a moment.
+        invalidTimer = window.setTimeout(() => {
+          if (cancelled || handledResultRef.current) return;
+          setState("scanning");
+          setMessage(PROMPT);
+        }, INVALID_CLEAR_MS);
+        return;
+      }
+
+      handledResultRef.current = true;
+      started = true;
+      setState("success");
+      setMessage("Element found. Opening…");
+      navigator.vibrate?.(60);
+      stopScanning();
+      window.setTimeout(() => {
+        if (!cancelled) onElementPath(path);
+      }, 180);
+    };
+
+    const scanNative = async (detector: NativeDetector, video: HTMLVideoElement) => {
+      const stream = await navigator.mediaDevices.getUserMedia(CAMERA);
+      if (cancelled) {
+        stream.getTracks().forEach((track) => track.stop());
+        return null;
+      }
+      video.srcObject = stream;
+      await video.play().catch(() => undefined);
+      let stopped = false;
+      let frame = 0;
+      const stop = () => {
+        stopped = true;
+        cancelAnimationFrame(frame);
+      };
+      // One detection in flight at a time, as often as frames arrive.
+      const tick = async () => {
+        if (stopped) return;
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          const codes = await detector.detect(video).catch(() => []);
+          if (stopped) return;
+          if (codes[0]) onText(codes[0].rawValue, stop);
+        }
+        if (!stopped) frame = requestAnimationFrame(() => void tick());
+      };
+      void tick();
+      return { stop };
+    };
+
+    const scanZxing = async (video: HTMLVideoElement) => {
+      const { BrowserQRCodeReader } = await import("@zxing/browser");
+      if (cancelled) return null;
+      const reader = new BrowserQRCodeReader(undefined, {
+        delayBetweenScanAttempts: 60,
+        delayBetweenScanSuccess: 600,
+      });
+      return reader.decodeFromConstraints(CAMERA, video, (result, _error, activeControls) => {
+        if (result) onText(result.getText(), () => activeControls.stop());
+      });
     };
 
     const startCamera = async () => {
       if (!window.isSecureContext) {
+        started = true;
         setState("error");
         setMessage("Camera scanning needs a secure HTTPS connection.");
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia || !videoRef.current) {
+        started = true;
         setState("error");
         setMessage("Camera scanning is not supported by this browser.");
         return;
       }
 
       try {
-        const { BrowserQRCodeReader } = await import("@zxing/browser");
-        if (cancelled || !videoRef.current) return;
-
-        const reader = new BrowserQRCodeReader(undefined, {
-          delayBetweenScanAttempts: 120,
-          delayBetweenScanSuccess: 600,
-        });
-        const controls = await reader.decodeFromConstraints(
-          {
-            audio: false,
-            video: {
-              facingMode: { ideal: "environment" },
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
-          },
-          videoRef.current,
-          (result, _error, activeControls) => {
-            if (!result || cancelled || handledResultRef.current) return;
-
-            const path = recognizedElementPath(result.getText(), publicSiteOrigin);
-            if (!path) {
-              setState("invalid");
-              setMessage("This isn’t an ICP element QR code. Keep the code inside the frame.");
-              return;
-            }
-
-            handledResultRef.current = true;
-            setState("success");
-            setMessage("Element found. Opening…");
-            activeControls.stop();
-            window.setTimeout(() => {
-              if (!cancelled) onElementPath(path);
-            }, 180);
-          },
-        );
-
+        const video = videoRef.current;
+        const detector = await nativeQrDetector();
+        if (cancelled) return;
+        const controls = detector ? await scanNative(detector, video) : await scanZxing(video);
+        if (!controls) return;
         if (cancelled) {
           controls.stop();
           return;
         }
 
         controlsRef.current = controls;
+        started = true;
         if (handledResultRef.current) {
           controls.stop();
         } else {
           setState("scanning");
-          setMessage("Point the camera at an ICP element QR code.");
+          setMessage(PROMPT);
+        }
+
+        // Offer the phone's light where the camera exposes one.
+        const track = video.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks()[0] : undefined;
+        const caps = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+        if (track && caps?.torch) {
+          trackRef.current = track;
+          setTorch(false);
         }
       } catch (error) {
         if (cancelled) return;
+        started = true;
         stopCamera();
         setState("error");
         setMessage(cameraErrorMessage(error));
@@ -164,11 +242,22 @@ export function MobileQrScanner({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(invalidTimer);
+      window.clearTimeout(slowTimer);
       stopCamera();
     };
   }, [attempt, onElementPath, open, publicSiteOrigin]);
 
   const retry = () => setAttempt((value) => value + 1);
+  const toggleTorch = () => {
+    const track = trackRef.current;
+    if (!track || torch === null) return;
+    const next = !torch;
+    track
+      .applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] })
+      .then(() => setTorch(next))
+      .catch(() => setTorch(null));
+  };
   const isError = state === "error";
   const isSuccess = state === "success";
   const isInvalid = state === "invalid";
@@ -179,7 +268,6 @@ export function MobileQrScanner({
       onClose={onClose}
       title="Scan element QR"
       titleIcon={<QrCode className="h-4 w-4 text-brand-secondary" />}
-      description="View another precase element details by scanning below."
       cancelLabel="Close scanner"
       maxWidth="max-w-md"
     >
@@ -198,18 +286,19 @@ export function MobileQrScanner({
 
           {state !== "error" && (
             <>
-              <div className="pointer-events-none absolute inset-[14%]">
+              {/* Square, like the code it frames. */}
+              <div className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[68%] -translate-x-1/2 -translate-y-1/2">
                 <span className="absolute left-0 top-0 h-10 w-10 rounded-tl-xl border-l-[3px] border-t-[3px] border-[#29aae2]" />
                 <span className="absolute right-0 top-0 h-10 w-10 rounded-tr-xl border-r-[3px] border-t-[3px] border-[#29aae2]" />
                 <span className="absolute bottom-0 left-0 h-10 w-10 rounded-bl-xl border-b-[3px] border-l-[3px] border-[#29aae2]" />
                 <span className="absolute bottom-0 right-0 h-10 w-10 rounded-br-xl border-b-[3px] border-r-[3px] border-[#29aae2]" />
+                <motion.div
+                  className="absolute left-[8%] right-[8%] h-px bg-[#29aae2] shadow-[0_0_12px_2px_rgba(41,170,226,0.8)]"
+                  initial={false}
+                  animate={shouldReduceMotion ? { top: "50%", opacity: 0.7 } : { top: ["8%", "92%", "8%"], opacity: [0.55, 1, 0.55] }}
+                  transition={shouldReduceMotion ? undefined : { duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
+                />
               </div>
-              <motion.div
-                className="pointer-events-none absolute left-[17%] right-[17%] h-px bg-[#29aae2] shadow-[0_0_12px_2px_rgba(41,170,226,0.8)]"
-                initial={false}
-                animate={shouldReduceMotion ? { top: "50%", opacity: 0.7 } : { top: ["20%", "80%", "20%"], opacity: [0.55, 1, 0.55] }}
-                transition={shouldReduceMotion ? undefined : { duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
-              />
             </>
           )}
 
@@ -237,9 +326,19 @@ export function MobileQrScanner({
             </div>
           )}
 
-          <div className="pointer-events-none absolute left-3 top-3 rounded-md border border-white/15 bg-[#080d2d]/70 px-2 py-1 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-white/75 backdrop-blur-sm">
-            Field scanner
-          </div>
+          {torch !== null && (
+            <button
+              type="button"
+              onClick={toggleTorch}
+              aria-pressed={torch}
+              aria-label={torch ? "Turn off light" : "Turn on light"}
+              className={`absolute right-3 top-3 grid h-11 w-11 cursor-pointer place-items-center rounded-full border backdrop-blur-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                torch ? "border-white/60 bg-white text-[#080d2d]" : "border-white/20 bg-[#080d2d]/60 text-white"
+              }`}
+            >
+              {torch ? <FlashlightOff className="h-5 w-5" aria-hidden /> : <Flashlight className="h-5 w-5" aria-hidden />}
+            </button>
+          )}
         </div>
 
         <div

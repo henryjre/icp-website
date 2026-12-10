@@ -849,20 +849,21 @@ export function PrecastElementDetail() {
       {/* ── Stats strip ─────────────────────────────────────────────────── */}
       <div className="hidden sm:block max-w-[80rem] mx-auto px-6 relative z-10 -mt-10">
         <motion.div
-          className="bg-white border border-brand-border/60 rounded-2xl shadow-[0_8px_40px_rgba(26,35,126,0.12)] grid grid-cols-2 md:grid-cols-4 overflow-hidden"
+          className="bg-white border border-brand-border/60 rounded-2xl shadow-[0_8px_40px_rgba(26,35,126,0.12)] grid grid-cols-2 md:grid-cols-5 overflow-hidden"
           initial={shouldReduceMotion ? undefined : { opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: EASE_STRUCTURAL, delay: 0.3 }}
         >
           {[
             { label: "Status", value: element.status, icon: StatusIcon, accent: element.status === "Installed" ? "text-green-700" : "text-brand-secondary" },
-            { label: "Batch / Serial", value: element.batch != null && element.serialNumber != null ? `Batch ${element.batch} · ${element.serialNumber}` : "Unassigned", icon: FileText, accent: null },
+            { label: "Batch", value: element.batch?.toString() ?? "Unassigned", icon: FileText, accent: null },
+            { label: "Serial Number", value: element.serialNumber ?? "Unassigned", icon: FileText, accent: null },
             { label: "Casting Date", value: new Date(element.castingDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), icon: Calendar, accent: null },
             { label: "Location", value: element.location, icon: MapPin, accent: null },
           ].map((stat, i) => (
             <div
               key={stat.label}
-              className={`min-w-0 px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-1 border-brand-border/40 ${i < 2 ? "border-b md:border-b-0" : ""} ${i === 0 || i === 2 ? "border-r" : ""} ${i === 1 ? "md:border-r" : ""}`}
+              className={`min-w-0 px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-1 border-brand-border/40 ${i < 4 ? "border-b md:border-b-0" : "col-span-2 md:col-span-1"} ${i === 0 || i === 2 ? "border-r" : ""} ${i === 1 || i === 3 ? "md:border-r" : ""}`}
             >
               <div className="flex min-w-0 items-center gap-1.5 text-brand-muted text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.08em] sm:tracking-wider">
                 <stat.icon className="w-3 h-3 shrink-0" />
@@ -1049,6 +1050,7 @@ export function PrecastElementDetail() {
             fileBase={element.serialNumber || element.name}
             onStatusChange={(status) => setElement((prev) => (prev ? { ...prev, status } : prev))}
             onScan={() => setScannerOpen(true)}
+            scanning={scannerOpen}
           />
         </section>
 

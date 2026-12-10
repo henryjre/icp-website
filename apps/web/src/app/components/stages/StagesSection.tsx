@@ -56,9 +56,11 @@ interface Props {
   onStatusChange: (status: ElementStatus) => void;
   /** Phone menu's Scan QR action. */
   onScan: () => void;
+  /** The scanner is open; the Scan QR pill stays expanded under it. */
+  scanning?: boolean;
 }
 
-export function StagesSection({ elementId, elementBatch, fileBase, heading, onStatusChange, onScan }: Props) {
+export function StagesSection({ elementId, elementBatch, fileBase, heading, onStatusChange, onScan, scanning }: Props) {
   const [data, setData] = useState<ElementStagesDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<StageType | null>(null);
@@ -299,11 +301,11 @@ export function StagesSection({ elementId, elementBatch, fileBase, heading, onSt
             onClick={() => setSummaryOpen(true)}
             disabled={!hasRecords}
             aria-haspopup="dialog"
-            title={hasRecords ? undefined : "Record a stage to see the summary sheet"}
+            title={hasRecords ? undefined : "Record a stage to see the summary"}
             className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-brand-border bg-white px-3 sm:px-4 text-sm font-medium text-brand-primary transition-colors hover:bg-[#f5f7fc] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
           >
             <Table2 className="h-4 w-4" aria-hidden />
-            Summary sheet
+            Summary
           </button>
         </div>
         <p className="mt-1 text-sm text-brand-muted">{progress || "Pre-delivery inspection, delivery receiving and installation."}</p>
@@ -333,8 +335,12 @@ export function StagesSection({ elementId, elementBatch, fileBase, heading, onSt
                 };
               })
             : []),
-          { key: "scan", label: "Scan QR", hint: "Another element", tile: "bg-gradient-to-br from-[#4cc0f0] to-[#1d8fc4] text-white", icon: <QrCode className="h-[22px] w-[22px]" strokeWidth={1.9} />, closesMenu: true, onSelect: onScan },
+          // Only once something is recorded: the menu has no disabled state, and an empty summary says nothing.
+          ...(hasRecords
+            ? [{ key: "summary", label: "Summary", tile: "bg-gradient-to-br from-[#26329c] to-[#121a63] text-white", icon: <Table2 className="h-[22px] w-[22px]" strokeWidth={1.9} />, closesMenu: true, onSelect: () => setSummaryOpen(true) }]
+            : []),
         ]}
+        action={{ label: "Scan QR", icon: <QrCode className="h-5 w-5" strokeWidth={2} />, onSelect: onScan, active: scanning }}
       />
       {data && !error && (
         <>

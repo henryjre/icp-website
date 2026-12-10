@@ -6,7 +6,6 @@ export type StageRecordWithRows = Prisma.StageRecordGetPayload<{
   include: { inspection: { include: { photos: true } }; receiving: true; install: true; photos: true };
 }>;
 
-const DIRECTION: Record<string, string> = { N: "North", E: "East", S: "South", W: "West" };
 const attached = (v: unknown) => (v ? "Attached" : "None");
 const bySort = <T extends { sortOrder: number }>(rows: T[]) => [...rows].sort((a, b) => a.sortOrder - b.sortOrder);
 
@@ -66,7 +65,7 @@ export function buildSummarySheet(
         (r) => bySort(r.receiving).map((x) => [x.batch, String(x.passedQty), String(x.damagedQty), x.remarks ?? ""])),
       section("INSTALLATION", "Installation", "Installation Date", [],
         [["Catch Basin Number", "text"], ["Batch", "text"], ["Cardinal Direction", "text"], ["Remarks", "long"]],
-        (r) => bySort(r.install).map((x) => [formatInstallationLocation(x.catchBasinNumber, x.isEndPart), x.batch, DIRECTION[x.direction], x.remarks ?? ""])),
+        (r) => bySort(r.install).map((x) => [formatInstallationLocation(x.catchBasinNumber, x.isEndPart), x.batch, x.direction ?? "", x.remarks ?? ""])),
     ],
   };
 }

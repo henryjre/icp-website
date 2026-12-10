@@ -7,15 +7,16 @@ export const EXIT_EASE: [number, number, number, number] = [0.4, 0, 1, 1];
 
 const FOCUSABLE = "button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
 
-export function usePhone() {
-  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches);
+export function useMedia(query: string) {
+  const [match, setMatch] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    const update = () => setPhone(mq.matches);
+    const mq = window.matchMedia(query);
+    const update = () => setMatch(mq.matches);
+    update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
-  }, []);
-  return phone;
+  }, [query]);
+  return match;
 }
 
 // Modal sheet behavior while open: locks page scroll, Escape closes, Tab stays inside, focus returns to the opener.
