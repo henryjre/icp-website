@@ -12,7 +12,7 @@
     "prisma:setup": "tsx src/scripts/prisma.ts generate && tsx src/scripts/prisma.ts migrate dev",
     "prisma:setup:prod": "tsx src/scripts/prisma.ts generate && tsx src/scripts/prisma.ts migrate deploy",
     "seed:admin": "tsx src/scripts/seedAdmin.ts",
-    "test": "node --import tsx --test src/**/*.test.ts"
+    "test": "tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.887.0",
@@ -23,12 +23,14 @@
     "bcryptjs": "2.4.3",
     "cors": "2.8.5",
     "dotenv": "16.6.1",
+    "exceljs": "4.4.0",
     "express": "4.21.2",
     "express-rate-limit": "^8.5.2",
     "jsonwebtoken": "9.0.2",
     "morgan": "1.10.0",
     "nodemailer": "7.0.5",
     "pdf-lib": "^1.17.1",
+    "qrcode": "1.5.4",
     "zod": "3.25.76"
   },
   "devDependencies": {
@@ -39,6 +41,7 @@
     "@types/morgan": "1.9.9",
     "@types/node": "22.18.1",
     "@types/nodemailer": "7.0.2",
+    "@types/qrcode": "1.5.5",
     "prisma": "6.16.2",
     "tsx": "4.20.5",
     "typescript": "5.9.2"

@@ -363,6 +363,17 @@
     font-family: 'Inter', sans-serif;
   }
 
+  /* iOS Safari gives native date inputs an intrinsic min-width and centered value, so they overflow
+     their column and ignore width: 100%. Drop the native appearance and left-align the value. */
+  input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+  }
+  input[type="date"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
+
   /**
   * Default typography styles for HTML elements (h1-h4, p, label, button, input).
   * These are in @layer base, so Tailwind utility classes (like text-sm, text-lg) automatically override them.

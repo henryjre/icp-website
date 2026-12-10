@@ -26,6 +26,13 @@ A project record may include:
 - Project documents.
 - Activity history, if your role allows it.
 
+## Find an element in a project
+
+1. Open the project.
+2. In the **Elements** section, type in the search box. You can search by element name, location or serial number.
+3. Use the page buttons below the results to see more.
+4. Select an element to open it.
+
 ## Expected result
 
 You should reach the project record and see the project information allowed for your account.

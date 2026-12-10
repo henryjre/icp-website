@@ -23,6 +23,7 @@ Admins and editors can edit project details. Only admins can delete a project.
 - Use **Completed** when the project is finished.
 - Add a completion date when the project status is Completed.
 - Replace the thumbnail when the project image needs to change.
+- To change the client name or pick the users who can record stages, use the **Client** card. See [Choose who can edit stage records](/projects/choose-who-can-edit-stage-records).
 
 ## Expected result
 

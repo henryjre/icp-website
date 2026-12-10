@@ -20,6 +20,7 @@ import {
   Trash2,
   ImageUp,
   Lock,
+  UserCheck,
   ExternalLink,
   Plus,
   QrCode,
@@ -27,14 +28,17 @@ import {
   FileImage,
   FileSpreadsheet,
   File,
+  Search,
 } from "lucide-react";
-import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion, useInView } from "motion/react";
 import { apiClient, ApiClientError } from "../lib/api/client";
 import { clearDraft, getDraft, setDraft } from "../lib/drafts/store";
 import { QRCodeDisplay } from "../components/QRCodeDisplay";
 import { Modal } from "../components/Modal";
 import { Paginator } from "../components/Paginator";
+import { ElementCard } from "../components/ElementCard";
 import { SlidingSectionTabs } from "../components/SlidingSectionTabs";
+import { ProjectClientDialog } from "../components/ProjectClientDialog";
 import { PageBreadcrumb } from "../components/PageBreadcrumb";
 import {
   GENERAL_PLAN_ACCEPT,
@@ -53,6 +57,11 @@ import {
   VIEWPORT,
   transitionFast,
 } from "../lib/animations";
+
+import { ELEMENT_STATUSES, statusStyle } from "../lib/elementStatus";
+import { DatePicker } from "../components/DatePicker";
+
+const ELEMENTS_PAGE_SIZE = 9; // batches and search results share a 3x3 grid
 
 const PlanViewer = React.lazy(() => import("../components/PlanViewer").then((module) => ({ default: module.PlanViewer })));
 const DocumentViewer = React.lazy(() => import("../components/DocumentViewer").then((module) => ({ default: module.DocumentViewer })));
@@ -97,7 +106,6 @@ const EMPTY_CREATE_FORM: CreateElementRequestDTO = {
   serialNumber: "",
   name: "",
   location: "",
-  status: "Casted",
   castingDate: new Date().toISOString().slice(0, 10),
 };
 
@@ -243,6 +251,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
   const [project, setProject] = useState<ProjectDTO | null>(loaderProject);
   const [activeTab, setActiveTab] = useState<Tab>("details");
   const [editing, setEditing] = useState(false);
+  const [clientDialogOpen, setClientDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -257,8 +266,20 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
   const [batchSummaries, setBatchSummaries] = useState<ProjectElementBatchSummaryDTO[]>([]);
   const [batchesLoading, setBatchesLoading] = useState(false);
   const [batchRevision, setBatchRevision] = useState(0);
+  const [batchPage, setBatchPage] = useState(1);
+  const [elementSearch, setElementSearch] = useState("");
+  const [searchPage, setSearchPage] = useState(1);
+  const [searchResults, setSearchResults] = useState<PrecastElementListItemDTO[]>([]);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searchTotalPages, setSearchTotalPages] = useState(1);
+  const [searchLoading, setSearchLoading] = useState(false);
   const [planPreviewUrl, setPlanPreviewUrl] = useState<string | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
+  const [planFailed, setPlanFailed] = useState(false);
+  const loadedPlanIdRef = useRef<string | null>(null);
+  const planHeadingRef = useRef<HTMLDivElement | null>(null);
+  // Load the preview once the plan section nears the screen. The section nav's active tab is no signal: on tall screens the plan shows while "Details" is active.
+  const planInView = useInView(planHeadingRef, { once: true, margin: "200px" });
   const [replacingPlan, setReplacingPlan] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<{ title: string; description: string; onConfirm: () => Promise<void> } | null>(null);
@@ -327,19 +348,23 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
   const additionalProjectDocuments = project?.projectDocuments.filter((doc) => doc.category !== "PROJECT_PLAN") ?? [];
 
   useEffect(() => {
-    if (activeTab !== "plan" || !projectId || !isSignedIn || !generalPlanDocument) { setPlanPreviewUrl(null); return; }
+    if (!projectId || !isSignedIn || !generalPlanDocument) { loadedPlanIdRef.current = null; setPlanPreviewUrl(null); return; }
+    // Fetch once per plan document, then keep it: scrolling to another section must not drop the preview.
+    if (!planInView || loadedPlanIdRef.current === generalPlanDocument.id) return;
+    loadedPlanIdRef.current = generalPlanDocument.id;
     const run = async () => {
-      setPlanLoading(true);
+      setPlanLoading(true); setPlanFailed(false);
       try {
         const url = await apiClient.getProjectDocumentDownloadUrl(projectId, generalPlanDocument.id);
         setPlanPreviewUrl(url);
       } catch (err) {
-        setPlanPreviewUrl(null);
+        loadedPlanIdRef.current = null; // try again next time the section comes into view
+        setPlanPreviewUrl(null); setPlanFailed(true);
         setError(err instanceof ApiClientError ? err.message : "Failed to load general plan preview");
       } finally { setPlanLoading(false); }
     };
     void run();
-  }, [activeTab, projectId, isSignedIn, generalPlanDocument?.id]);
+  }, [planInView, projectId, isSignedIn, generalPlanDocument?.id]);
 
   useEffect(() => {
     if (!projectId) {
@@ -359,6 +384,29 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
     void run();
   }, [projectId, batchRevision]);
 
+  useEffect(() => {
+    if (!projectId || !elementSearch) return;
+    let cancelled = false;
+    setSearchLoading(true);
+    apiClient.listProjectElements(projectId, { page: searchPage, pageSize: ELEMENTS_PAGE_SIZE, search: elementSearch })
+      .then((data) => {
+        if (cancelled) return;
+        setSearchResults(data.items);
+        setSearchTotal(data.total);
+        setSearchTotalPages(data.totalPages);
+      })
+      .catch((err) => { if (!cancelled) setError(err instanceof ApiClientError ? err.message : "Failed to search elements"); })
+      .finally(() => { if (!cancelled) setSearchLoading(false); });
+    return () => { cancelled = true; };
+  }, [projectId, elementSearch, searchPage, batchRevision]);
+
+  const applyElementSearch = (value: string) => {
+    const next = value.trim();
+    if (next === elementSearch) return;
+    setElementSearch(next);
+    setSearchPage(1);
+  };
+
   const tabs: { key: Tab; label: string; mobileLabel: string; icon: typeof FileText }[] = [
     { key: "details", label: "Details", mobileLabel: "Details", icon: FileText },
     { key: "plan", label: "General Plan", mobileLabel: "Plan", icon: Layers },
@@ -371,13 +419,17 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
     const trackedTabs = tabs.map((tab) => tab.key);
     const onScroll = () => {
       if (isManualScrollingRef.current) return;
-      const headerOffset = 170;
+      // A section becomes active once its top passes ~40% down the viewport; at the page bottom, the last one wins.
+      const headerOffset = Math.max(170, window.innerHeight * 0.4);
       let currentTab: Tab = trackedTabs[0] ?? "details";
       for (const tab of trackedTabs) {
         const el = sectionRefs.current[tab];
         if (!el) continue;
         const top = el.getBoundingClientRect().top;
         if (top - headerOffset <= 0) { currentTab = tab; } else { break; }
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        currentTab = [...trackedTabs].reverse().find((t) => sectionRefs.current[t]) ?? currentTab;
       }
       setActiveTab((prev) => (prev === currentTab ? prev : currentTab));
     };
@@ -422,7 +474,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
         name: editForm.name, location: editForm.location, dateStarted: editForm.dateStarted,
         status: editForm.status,
         completionDate: editForm.status === "Completed" ? (editForm.completionDate || null) : null,
-        thumbnail: editForm.thumbnail, client: editForm.client,
+        thumbnail: editForm.thumbnail,
       });
       const updated = await apiClient.getProject(projectId);
       setProject(updated); setEditing(false); clearDraft(draftKey); bumpActivityRevision();
@@ -649,7 +701,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
         >
           {[
             { label: "Elements", value: project.elementSummary.total.toString(), icon: Building2 },
-            { label: "Documents", value: project.projectDocuments.length.toString(), icon: FileText },
+            { label: "Batches", value: batchesLoading ? "—" : batchSummaries.filter((b) => b.batch !== null).length.toString(), icon: Layers },
             {
               label: "Date Started",
               value: new Date(project.dateStarted).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
@@ -755,13 +807,18 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                     </EditField>
                     <div className="grid sm:grid-cols-2 gap-4">
                       <EditField label="Client">
-                        <input className={inputCls} value={editForm.client} onChange={(e) => setEditForm((s) => ({ ...s, client: e.target.value }))} />
+                        {/* Edited from the Client tile, together with who may edit stage records. */}
+                        <div className="relative">
+                          <input className={`${inputCls} pr-10 cursor-not-allowed text-brand-muted`} value={project.client} readOnly aria-readonly="true" aria-describedby="client-locked-hint" />
+                          <Lock className="pointer-events-none absolute right-3.5 top-1/2 mt-0.5 h-4 w-4 -translate-y-1/2 text-brand-muted" aria-hidden />
+                        </div>
+                        <p id="client-locked-hint" className="mt-1 text-[11px] text-brand-muted">Edit from the Client tile.</p>
                       </EditField>
                       <EditField label="Location">
                         <input className={inputCls} value={editForm.location} onChange={(e) => setEditForm((s) => ({ ...s, location: e.target.value }))} />
                       </EditField>
                       <EditField label="Date Started">
-                        <input type="date" className={inputCls} value={editForm.dateStarted} onChange={(e) => setEditForm((s) => ({ ...s, dateStarted: e.target.value }))} />
+                        <DatePicker aria-label="Date Started" required className={inputCls} value={editForm.dateStarted} onChange={(v) => setEditForm((s) => ({ ...s, dateStarted: v }))} />
                       </EditField>
                       <EditField label="Status">
                         <select className={inputCls} value={editForm.status} onChange={(e) => setEditForm((s) => ({ ...s, status: e.target.value as "Completed" | "Ongoing" }))}>
@@ -770,7 +827,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                         </select>
                       </EditField>
                       <EditField label="Completion Date">
-                        <input type="date" className={inputCls} disabled={editForm.status !== "Completed"} value={editForm.completionDate} onChange={(e) => setEditForm((s) => ({ ...s, completionDate: e.target.value }))} />
+                        <DatePicker aria-label="Completion Date" className={inputCls} disabled={editForm.status !== "Completed"} value={editForm.completionDate} onChange={(v) => setEditForm((s) => ({ ...s, completionDate: v }))} />
                       </EditField>
                     </div>
                     <div className="grid grid-cols-2 sm:flex gap-2 sm:justify-end pt-2">
@@ -808,7 +865,7 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                     viewport={VIEWPORT}
                   >
                     {[
-                      { label: "Client", value: project.client, icon: User },
+                      { label: "Client", value: project.client, icon: User, editsClient: canEdit && !!project.clients },
                       { label: "Location", value: project.location, icon: MapPin },
                       { label: "Date Started", value: new Date(project.dateStarted).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }), icon: Calendar },
                       {
@@ -818,24 +875,67 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                       },
                       { label: "Precast Elements", value: `${project.elementSummary.total} element${project.elementSummary.total !== 1 ? "s" : ""}`, icon: Layers },
                       { label: "Project Documents", value: `${project.projectDocuments.length} file${project.projectDocuments.length !== 1 ? "s" : ""}`, icon: FileText },
-                    ].map((item) => (
-                      <motion.div
-                        key={item.label}
-                        className="min-w-0 bg-white border border-brand-border/50 rounded-xl p-3 sm:p-4 hover:shadow-sm hover:border-brand-secondary/30 transition-all"
-                        variants={shouldReduceMotion ? undefined : staggerChildVariants}
-                      >
-                        <div className="flex min-w-0 items-center gap-1.5 text-brand-muted text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.06em] sm:tracking-wider mb-1.5">
-                          <item.icon className="w-3 h-3 shrink-0" />
-                          {item.label}
-                        </div>
-                        <div className="text-brand-primary text-xs sm:text-sm font-semibold leading-snug break-words">{item.value}</div>
-                      </motion.div>
-                    ))}
+                    ].map((item) => {
+                      const tileCls = "min-w-0 bg-white border border-brand-border/50 rounded-xl p-3 sm:p-4 hover:shadow-sm hover:border-brand-secondary/30 transition-all";
+                      const body = (
+                        <>
+                          <div className="flex min-w-0 items-center gap-1.5 text-brand-muted text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.06em] sm:tracking-wider mb-1.5">
+                            <item.icon className="w-3 h-3 shrink-0" />
+                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                            {"editsClient" in item && item.editsClient && (
+                              <Pencil className="h-3 w-3 shrink-0 text-brand-secondary opacity-60 transition-opacity group-hover:opacity-100" aria-hidden />
+                            )}
+                          </div>
+                          <div className="text-brand-primary text-xs sm:text-sm font-semibold leading-snug break-words">
+                            {item.value}
+                            {/* The client's users, right after the client's name; inline so it wraps with the text. */}
+                            {"editsClient" in item && item.editsClient && (
+                              <span className="ml-1.5 inline-flex translate-y-[-1px] items-center gap-1 whitespace-nowrap rounded-full bg-brand-soft px-2 py-px align-middle text-[10.5px] font-semibold text-brand-primary sm:text-[11px]">
+                                <UserCheck className="h-3 w-3" aria-hidden />
+                                {project.clients!.length ? `${project.clients!.length} user${project.clients!.length === 1 ? "" : "s"}` : "No users"}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      );
+                      // Staff can click the Client tile to edit the client's name and who may edit stage records.
+                      return "editsClient" in item && item.editsClient ? (
+                        <motion.button
+                          key={item.label}
+                          type="button"
+                          onClick={() => setClientDialogOpen(true)}
+                          aria-haspopup="dialog"
+                          aria-label={`Client: ${project.client}. ${project.clients!.length} user${project.clients!.length === 1 ? "" : "s"}. Edit client`}
+                          className={`group w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 ${tileCls}`}
+                          variants={shouldReduceMotion ? undefined : staggerChildVariants}
+                        >
+                          {body}
+                        </motion.button>
+                      ) : (
+                        <motion.div key={item.label} className={tileCls} variants={shouldReduceMotion ? undefined : staggerChildVariants}>
+                          {body}
+                        </motion.div>
+                      );
+                    })}
                   </motion.div>
                 </div>
               </motion.div>
             )}
           </AnimatePresence>
+          {project.clients && (
+            <ProjectClientDialog
+              open={clientDialogOpen}
+              onClose={() => setClientDialogOpen(false)}
+              projectId={project.id}
+              clientName={project.client}
+              clients={project.clients}
+              onSaved={({ clientName, clients }) => {
+                setProject((prev) => (prev ? { ...prev, client: clientName, clients } : prev));
+                setEditForm((prev) => ({ ...prev, client: clientName }));
+                bumpActivityRevision();
+              }}
+            />
+          )}
         </section>
 
         {/* ── Section: General Plan ─────────────────────────────────────── */}
@@ -846,8 +946,13 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
           whileInView="visible"
           viewport={VIEWPORT}
         >
-          <div className="flex items-center justify-between gap-4">
+          <div ref={planHeadingRef} className="flex items-center justify-between gap-4">
             <SectionHeading icon={Layers} label="General Plan" />
+            {/* Outside the plan-exists block: projects created without a plan upload their first one through it too. */}
+            {canEdit && (
+              <input ref={replacePlanInputRef} type="file" accept={GENERAL_PLAN_ACCEPT} className="hidden" disabled={replacingPlan}
+                onChange={(e) => { const file = e.target.files?.[0]; if (file) void replaceGeneralPlan(file); e.currentTarget.value = ""; }} />
+            )}
             {isSignedIn && generalPlanDocument && (
               <div className="hidden md:flex items-center gap-2 mb-2">
                 <button
@@ -866,8 +971,6 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                     <Upload className="w-3.5 h-3.5" /> {replacingPlan ? "Replacing…" : "Replace Plan"}
                   </button>
                 )}
-                <input ref={replacePlanInputRef} type="file" accept={GENERAL_PLAN_ACCEPT} className="hidden" disabled={replacingPlan}
-                  onChange={(e) => { const file = e.target.files?.[0]; if (file) void replaceGeneralPlan(file); e.currentTarget.value = ""; }} />
               </div>
             )}
           </div>
@@ -889,11 +992,21 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
             <div className="mt-4 bg-white border border-dashed border-brand-border rounded-2xl p-8 text-center">
               <Layers className="w-8 h-8 text-brand-muted mx-auto mb-2 opacity-40" />
               <p className="text-brand-muted text-sm">No general plan uploaded for this project yet.</p>
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={replacingPlan}
+                  onClick={() => replacePlanInputRef.current?.click()}
+                  className="mt-4 min-h-11 px-4 py-2 rounded-lg bg-brand-primary text-white text-sm font-medium inline-flex items-center justify-center gap-1.5 hover:bg-brand-primary-hover transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" /> {replacingPlan ? "Uploading…" : "Upload General Plan"}
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-4">
               <div className="h-[65svh] min-h-[420px] max-h-[640px] rounded-2xl overflow-hidden border border-brand-border/50 shadow-sm">
-                {planLoading ? (
+                {planLoading || (!planPreviewUrl && !planFailed) ? (
                   <div className="h-full bg-brand-primary/5 flex items-center justify-center">
                     <div className="flex flex-col items-center gap-3">
                       <div className="w-8 h-8 border-2 border-brand-primary/20 border-t-brand-primary rounded-full animate-spin" />
@@ -952,7 +1065,43 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
             )}
           </div>
 
-          {batchesLoading ? (
+          {project.elementSummary.total > 0 && (
+            <label className="relative block mb-5">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-muted" />
+              <input
+                type="search"
+                aria-label="Search elements"
+                defaultValue={elementSearch}
+                onBlur={(event) => applyElementSearch(event.currentTarget.value)}
+                onKeyDown={(event) => { if (event.key === "Enter") applyElementSearch(event.currentTarget.value); }}
+                onChange={(event) => { if (!event.currentTarget.value) applyElementSearch(""); }}
+                placeholder="Search elements by name, location or serial"
+                className="min-h-11 w-full rounded-xl border border-brand-border bg-white pl-9 pr-4 text-sm text-brand-primary outline-none transition focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20"
+              />
+            </label>
+          )}
+
+          {elementSearch ? (
+            searchLoading ? (
+              <div className="flex items-center gap-2 text-brand-muted text-sm">
+                <div className="w-4 h-4 border-2 border-brand-border border-t-brand-secondary rounded-full animate-spin" />
+                Searching elements…
+              </div>
+            ) : searchResults.length === 0 ? (
+              <div className="bg-white border border-dashed border-brand-border rounded-2xl p-8 sm:p-10 text-center">
+                <Search className="w-8 h-8 text-brand-muted mx-auto mb-2 opacity-40" />
+                <p className="text-brand-muted text-sm">No elements match “{elementSearch}”.</p>
+              </div>
+            ) : (
+              <>
+                <p className="text-brand-muted text-xs mb-3">{searchTotal} result{searchTotal !== 1 ? "s" : ""}</p>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                  {searchResults.map((el) => <ElementCard key={el.id} element={el} projectCode={project.projectCode} />)}
+                </div>
+                <Paginator page={searchPage} totalPages={searchTotalPages} onPageChange={setSearchPage} />
+              </>
+            )
+          ) : batchesLoading ? (
             <div className="flex items-center gap-2 text-brand-muted text-sm">
               <div className="w-4 h-4 border-2 border-brand-border border-t-brand-secondary rounded-full animate-spin" />
               Loading element batches…
@@ -963,9 +1112,10 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
               <p className="text-brand-muted text-sm">No precast elements registered yet.</p>
             </div>
           ) : (
+            <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {batchSummaries.map((batch) => {
-                const allDelivered = batch.casted === 0;
+              {batchSummaries.slice((batchPage - 1) * ELEMENTS_PAGE_SIZE, batchPage * ELEMENTS_PAGE_SIZE).map((batch) => {
+                const allInstalled = batch.installed === batch.total;
                 return (
                   <NavLink
                     key={batch.key}
@@ -973,8 +1123,8 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                     className="group block bg-white border border-brand-border/50 rounded-2xl p-4 sm:p-5 hover:shadow-md hover:border-brand-secondary/40 hover:-translate-y-0.5 transition-all"
                   >
                     <div className="flex items-center gap-3 mb-4">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${allDelivered ? "bg-green-100" : "bg-brand-soft"}`}>
-                        <Layers className={`w-5 h-5 ${allDelivered ? "text-green-600" : "text-brand-secondary"}`} />
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${allInstalled ? "bg-green-100" : "bg-brand-soft"}`}>
+                        <Layers className={`w-5 h-5 ${allInstalled ? "text-green-600" : "text-brand-secondary"}`} />
                       </div>
                       <div className="min-w-0">
                         <h4 className="text-brand-primary text-sm font-bold leading-snug">{batch.label}</h4>
@@ -982,16 +1132,14 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                       </div>
                     </div>
                     <div className="flex gap-2 flex-wrap mb-4">
-                      {batch.delivered > 0 && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-green-100 text-green-700">
-                          {batch.delivered} delivered
-                        </span>
-                      )}
-                      {batch.casted > 0 && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-brand-highlight text-brand-secondary">
-                          {batch.casted} casted
-                        </span>
-                      )}
+                      {ELEMENT_STATUSES.map((st) => {
+                        const n = batch[st.toLowerCase() as "casted" | "inspected" | "received" | "installed"];
+                        return n > 0 ? (
+                          <span key={st} className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${statusStyle(st).badge}`}>
+                            {n} {st.toLowerCase()}
+                          </span>
+                        ) : null;
+                      })}
                     </div>
                     <div className="flex items-center gap-1 text-brand-secondary text-xs font-medium group-hover:gap-2 transition-all pt-3 border-t border-brand-border/40">
                       View Elements <ArrowRight className="w-3.5 h-3.5" />
@@ -1000,6 +1148,8 @@ function ProjectDetailInner({ loaderProject }: { loaderProject: ProjectDTO | nul
                 );
               })}
             </div>
+            <Paginator page={batchPage} totalPages={Math.ceil(batchSummaries.length / ELEMENTS_PAGE_SIZE)} onPageChange={setBatchPage} />
+            </>
           )}
         </motion.section>
 
@@ -1414,17 +1564,6 @@ function CreateElementDialog({
                 </div>
                 {field("Element Name", "name")}
                 {field("Location", "location")}
-                <div>
-                  <label className="text-xs text-brand-muted uppercase tracking-wider font-medium">Status</label>
-                  <select
-                    className={inputCls}
-                    value={createForm.status}
-                    onChange={(e) => setCreateForm((s) => ({ ...s, status: e.target.value as "Casted" | "Delivered" }))}
-                  >
-                    <option value="Casted">Casted</option>
-                    <option value="Delivered">Delivered</option>
-                  </select>
-                </div>
                 {field("Casting Date", "castingDate", "date")}
               </div>
             </div>

@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from "react-dom";
 import type { PrecastElementDTO, ProgressImageDTO, ProgressUpdateDTO, ProjectActivityDTO, ProjectDocumentDTO } from "@icp/shared";
 import {
-  ChevronRight,
   FileText,
   User,
   Calendar,
@@ -23,12 +22,14 @@ import {
   Upload,
   Camera,
   Send,
+  ClipboardCheck,
 } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { QRCodeDisplay } from "../components/QRCodeDisplay";
 import { Modal } from "../components/Modal";
 import { MobileQrScanner } from "../components/MobileQrScanner";
 import { SlidingSectionTabs } from "../components/SlidingSectionTabs";
+import { StagesSection } from "../components/stages/StagesSection";
 import { PageBreadcrumb } from "../components/PageBreadcrumb";
 import { apiClient, ApiClientError } from "../lib/api/client";
 import { clearDraft, getDraft, setDraft } from "../lib/drafts/store";
@@ -52,6 +53,9 @@ import {
   VIEWPORT,
 } from "../lib/animations";
 
+import { statusStyle } from "../lib/elementStatus";
+import { DatePicker } from "../components/DatePicker";
+
 const DocumentViewer = React.lazy(() => import("../components/DocumentViewer").then((module) => ({ default: module.DocumentViewer })));
 
 // ─── Activity styles ─────────────────────────────────────────────────────────
@@ -67,7 +71,7 @@ const activityIcons: Record<string, { color: string; dot: string }> = {
 
 // ─── Tab types ───────────────────────────────────────────────────────────────
 
-type Tab = "details" | "progress" | "testResults" | "planDocs" | "activity";
+type Tab = "details" | "stages" | "progress" | "testResults" | "planDocs" | "activity";
 
 const COLLAPSED_PROGRESS_COUNT = 3;
 const MAX_PROGRESS_TIMELINE_ITEMS = 5;
@@ -313,7 +317,7 @@ export function PrecastElementDetail() {
   const [progressLineMetrics, setProgressLineMetrics] = useState({ left: 0, top: 0, height: 0 });
   const [progressLineFollowingToggle, setProgressLineFollowingToggle] = useState(false);
   const sectionRefs = useRef<Record<Tab, HTMLElement | null>>({
-    details: null, progress: null, testResults: null, planDocs: null, activity: null,
+    details: null, stages: null, progress: null, testResults: null, planDocs: null, activity: null,
   });
   const isManualScrollingRef = useRef(false);
 
@@ -323,7 +327,6 @@ export function PrecastElementDetail() {
     serialNumber: loaderElement?.serialNumber ?? "",
     name: loaderElement?.name ?? "",
     location: loaderElement?.location ?? "",
-    status: loaderElement?.status ?? "Casted",
     castingDate: loaderElement?.castingDate ?? "",
   }));
 
@@ -416,6 +419,7 @@ export function PrecastElementDetail() {
 
   const tabs: { key: Tab; label: string; mobileLabel: string; icon: typeof FileText }[] = [
     { key: "details",     label: "Details",        mobileLabel: "Details",  icon: FileText },
+    { key: "stages",      label: "Stage Records",  mobileLabel: "Stages",   icon: ClipboardCheck },
     { key: "progress",    label: "Progress",       mobileLabel: "Progress", icon: Camera },
     { key: "testResults", label: "Test Results",   mobileLabel: "Tests",    icon: FileText },
     { key: "planDocs",    label: "Plan Documents", mobileLabel: "Plans",    icon: Layers },
@@ -439,7 +443,6 @@ export function PrecastElementDetail() {
         serialNumber: loaderElement.serialNumber ?? "",
         name: loaderElement.name,
         location: loaderElement.location,
-        status: loaderElement.status,
         castingDate: loaderElement.castingDate,
       }));
     }
@@ -503,13 +506,18 @@ export function PrecastElementDetail() {
     const trackedTabs = tabs.map((t) => t.key);
     const onScroll = () => {
       if (isManualScrollingRef.current) return;
-      const headerOffset = 170;
+      // A section becomes active once its top passes ~40% down the viewport (just under the sticky bars
+      // would flag a section only after its heading is already hidden); at the page bottom, the last one wins.
+      const headerOffset = Math.max(170, window.innerHeight * 0.4);
       let current: Tab = trackedTabs[0] ?? "details";
       for (const tab of trackedTabs) {
         const el = sectionRefs.current[tab];
         if (!el) continue;
         if (el.getBoundingClientRect().top - headerOffset <= 0) current = tab;
         else break;
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        current = [...trackedTabs].reverse().find((t) => sectionRefs.current[t]) ?? current;
       }
       setActiveTab((prev) => (prev === current ? prev : current));
     };
@@ -532,7 +540,7 @@ export function PrecastElementDetail() {
     );
   }
 
-  const isDelivered = element.status === "Delivered";
+  const StatusIcon = element.status === "Installed" ? CheckCircle2 : Clock;
 
   const visibleTestResults = useMemo(
     () => testResults.filter((doc) => !doc.isConfidential || canViewConfidential),
@@ -570,7 +578,6 @@ export function PrecastElementDetail() {
         ...(hasBatch ? { batch: Number(batchValue), serialNumber: serialNumberValue } : {}),
         name: form.name,
         location: form.location,
-        status: form.status as "Casted" | "Delivered",
         castingDate: form.castingDate,
       });
       setElement(await apiClient.getElement(resolvedProjectId, resolvedElementId));
@@ -588,7 +595,6 @@ export function PrecastElementDetail() {
       serialNumber: element.serialNumber ?? "",
       name: element.name,
       location: element.location,
-      status: element.status,
       castingDate: element.castingDate,
     });
   };
@@ -783,6 +789,9 @@ export function PrecastElementDetail() {
                 items={[
                   { label: "Projects", href: "/projects" },
                   { label: element.projectName, href: projectPath },
+                  ...(projectCode && element.batch != null
+                    ? [{ label: `Batch ${element.batch}`, href: `${projectPath}/batch/${element.batch}` }]
+                    : []),
                   { label: element.name },
                 ]}
               />
@@ -801,10 +810,8 @@ export function PrecastElementDetail() {
               className="flex flex-wrap items-center gap-2 mb-3"
               variants={shouldReduceMotion ? undefined : heroItemVariants}
             >
-              <span className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full font-semibold ${
-                isDelivered ? "bg-green-500/90 text-white" : "bg-brand-secondary/90 text-white"
-              }`}>
-                {isDelivered ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+              <span className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full font-semibold ${statusStyle(element.status).hero} text-white`}>
+                <StatusIcon className="w-3 h-3" />
                 {element.status}
               </span>
               <span className="text-[11px] text-white/60 font-mono tracking-wider bg-white/10 px-2.5 py-1 rounded-full">
@@ -846,20 +853,21 @@ export function PrecastElementDetail() {
       {/* ── Stats strip ─────────────────────────────────────────────────── */}
       <div className="hidden sm:block max-w-[80rem] mx-auto px-6 relative z-10 -mt-10">
         <motion.div
-          className="bg-white border border-brand-border/60 rounded-2xl shadow-[0_8px_40px_rgba(26,35,126,0.12)] grid grid-cols-2 md:grid-cols-4 overflow-hidden"
+          className="bg-white border border-brand-border/60 rounded-2xl shadow-[0_8px_40px_rgba(26,35,126,0.12)] grid grid-cols-2 md:grid-cols-5 overflow-hidden"
           initial={shouldReduceMotion ? undefined : { opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: EASE_STRUCTURAL, delay: 0.3 }}
         >
           {[
-            { label: "Status", value: element.status, icon: isDelivered ? CheckCircle2 : Clock, accent: isDelivered ? "text-green-700" : "text-brand-secondary" },
-            { label: "Batch / Serial", value: element.batch != null && element.serialNumber != null ? `Batch ${element.batch} · ${element.serialNumber}` : "Unassigned", icon: FileText, accent: null },
+            { label: "Status", value: element.status, icon: StatusIcon, accent: element.status === "Installed" ? "text-green-700" : "text-brand-secondary" },
+            { label: "Batch", value: element.batch?.toString() ?? "Unassigned", icon: FileText, accent: null },
+            { label: "Serial Number", value: element.serialNumber ?? "Unassigned", icon: FileText, accent: null },
             { label: "Casting Date", value: new Date(element.castingDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), icon: Calendar, accent: null },
             { label: "Location", value: element.location, icon: MapPin, accent: null },
           ].map((stat, i) => (
             <div
               key={stat.label}
-              className={`min-w-0 px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-1 border-brand-border/40 ${i < 2 ? "border-b md:border-b-0" : ""} ${i === 0 || i === 2 ? "border-r" : ""} ${i === 1 ? "md:border-r" : ""}`}
+              className={`min-w-0 px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-1 border-brand-border/40 ${i < 4 ? "border-b md:border-b-0" : "col-span-2 md:col-span-1"} ${i === 0 || i === 2 ? "border-r" : ""} ${i === 1 || i === 3 ? "md:border-r" : ""}`}
             >
               <div className="flex min-w-0 items-center gap-1.5 text-brand-muted text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.08em] sm:tracking-wider">
                 <stat.icon className="w-3 h-3 shrink-0" />
@@ -876,7 +884,10 @@ export function PrecastElementDetail() {
       {/* ── Sticky section navigation ───────────────────────────────────── */}
       <div className="sticky top-[72px] sm:top-[80px] z-40 bg-[#f5f7fc]/95 backdrop-blur-md">
         <div className="max-w-[80rem] mx-auto border-b border-brand-border/40">
-          <SlidingSectionTabs tabs={tabs} activeTab={activeTab} onTabChange={scrollToSection} back={{ label: "Project Details", href: projectPath }} />
+          <SlidingSectionTabs tabs={tabs} activeTab={activeTab} onTabChange={scrollToSection} back={{
+            label: element.batch != null ? `Batch ${element.batch}` : "Unassigned",
+            href: `${projectPath}/batch/${element.batch ?? "unassigned"}`,
+          }} />
         </div>
       </div>
 
@@ -946,14 +957,8 @@ export function PrecastElementDetail() {
                   <EditField label="Location">
                     <input type="text" value={form.location} onChange={(e) => setForm((s) => ({ ...s, location: e.target.value }))} className={inputCls} />
                   </EditField>
-                  <EditField label="Status">
-                    <select className={inputCls} value={form.status} onChange={(e) => setForm((s) => ({ ...s, status: e.target.value as "Casted" | "Delivered" }))}>
-                      <option value="Casted">Casted</option>
-                      <option value="Delivered">Delivered</option>
-                    </select>
-                  </EditField>
                   <EditField label="Casting Date">
-                    <input type="date" value={form.castingDate} onChange={(e) => setForm((s) => ({ ...s, castingDate: e.target.value }))} className={inputCls} />
+                    <DatePicker aria-label="Casting Date" value={form.castingDate} onChange={(v) => setForm((s) => ({ ...s, castingDate: v }))} className={inputCls} />
                   </EditField>
                 </div>
                 <div className="flex justify-end gap-2 mt-4 pt-4 border-t border-brand-border/40">
@@ -990,8 +995,8 @@ export function PrecastElementDetail() {
                     {
                       label: "Status",
                       value: element.status,
-                      icon: isDelivered ? CheckCircle2 : Clock,
-                      badge: isDelivered ? "bg-green-100 text-green-700" : "bg-brand-highlight text-brand-secondary",
+                      icon: StatusIcon,
+                      badge: statusStyle(element.status).badge,
                     },
                     {
                       label: "Casting Date",
@@ -1038,6 +1043,19 @@ export function PrecastElementDetail() {
               </div>
             </div>
           </div>
+        </section>
+
+        {/* ── Section: Stage Records ────────────────────────────────────── */}
+        <section ref={(el) => { sectionRefs.current.stages = el; }}>
+          <StagesSection
+            heading={<SectionHeading icon={ClipboardCheck} label="Stage Records" />}
+            elementId={element.id}
+            elementBatch={element.batch?.toString() ?? ""}
+            fileBase={element.serialNumber || element.name}
+            onStatusChange={(status) => setElement((prev) => (prev ? { ...prev, status } : prev))}
+            onScan={() => setScannerOpen(true)}
+            scanning={scannerOpen}
+          />
         </section>
 
         {/* ── Section: Progress Details ─────────────────────────────────── */}
@@ -1614,27 +1632,6 @@ export function PrecastElementDetail() {
           aria-hidden="true"
         />
       </div>
-
-      {/* ── Mobile field scanner dock ──────────────────────────────────── */}
-      <button
-        type="button"
-        onClick={() => setScannerOpen(true)}
-        aria-label="Scan QR to open another element"
-        className="group fixed left-4 right-4 z-[90] flex min-h-[68px] items-center gap-3 overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-r from-[#1a237e] to-[#10175d] p-2.5 pr-3 text-left text-white shadow-[0_14px_34px_rgba(10,16,70,0.38),0_2px_6px_rgba(10,16,70,0.24)] transition-[transform,box-shadow,background-color] active:translate-y-px active:scale-[0.985] active:shadow-[0_8px_20px_rgba(10,16,70,0.32)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary focus-visible:ring-offset-2 md:hidden"
-        style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)" }}
-      >
-        <span className="absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-[#29aae2] to-transparent" />
-        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-secondary text-white shadow-[0_5px_14px_rgba(41,170,226,0.3),inset_0_0_0_1px_rgba(255,255,255,0.2)]">
-          <QrCode className="h-5 w-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-bold leading-tight text-white">Scan QR code</span>
-          <span className="mt-1 block text-xs leading-tight text-white/70">View another element</span>
-        </span>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white transition-transform group-active:translate-x-0.5">
-          <ChevronRight className="h-4 w-4" />
-        </span>
-      </button>
 
       {/* ── Delete confirm modal ─────────────────────────────────────────── */}
       <Modal

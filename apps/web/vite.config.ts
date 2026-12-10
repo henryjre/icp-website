@@ -14,6 +14,8 @@ export default defineConfig({
     alias: {
       // Alias @ to the src directory
       '@': path.resolve(__dirname, './src'),
+      // Mirrors the tsconfig path so value imports (not just types) resolve
+      '@icp/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
     },
   },
 

@@ -8,6 +8,8 @@ import { prisma } from "./lib/prisma.js";
 
 export function createApp() {
   const app = express();
+  // nginx sits in front: take the client IP from its X-Forwarded-For, so rate limits apply per visitor, not to everyone at once.
+  app.set("trust proxy", 1);
 
   // Trust the first proxy hop (nginx). Without this, req.ip (and thus
   // express-rate-limit's default IP-based keying) always resolves to

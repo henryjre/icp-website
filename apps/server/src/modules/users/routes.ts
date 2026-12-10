@@ -101,6 +101,21 @@ usersRouter.post(
   }),
 );
 
+// Active users for pickers (e.g. a project's client list). Staff only; returns no account details beyond identity.
+usersRouter.get(
+  "/options",
+  authGuard,
+  roleGuard("admin", "editor"),
+  asyncHandler(async (_req, res) => {
+    const users = await prisma.user.findMany({
+      where: { status: "Active", isActive: true },
+      select: { id: true, fullName: true, email: true, role: true },
+      orderBy: { fullName: "asc" },
+    });
+    return res.json({ items: users });
+  }),
+);
+
 usersRouter.get(
   "/",
   authGuard,

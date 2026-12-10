@@ -21,8 +21,8 @@ export function Paginator({ page, totalPages, onPageChange }: PaginatorProps) {
 
   return (
     <Pagination className="mt-4">
-      <PaginationContent>
-        <PaginationItem>
+      <PaginationContent className="w-full">
+        <PaginationItem className="mr-auto">
           <PaginationPrevious
             href="#"
             onClick={(e) => { e.preventDefault(); if (page > 1) onPageChange(page - 1); }}
@@ -50,7 +50,7 @@ export function Paginator({ page, totalPages, onPageChange }: PaginatorProps) {
           )
         )}
 
-        <PaginationItem>
+        <PaginationItem className="ml-auto">
           <PaginationNext
             href="#"
             onClick={(e) => { e.preventDefault(); if (page < totalPages) onPageChange(page + 1); }}

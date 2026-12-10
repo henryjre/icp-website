@@ -8,10 +8,11 @@ import { validate } from "../../middleware/validate.js";
 import {
   createProjectBodySchema,
   projectIdParamSchema,
+  setProjectClientsBodySchema,
   thumbnailUploadBodySchema,
   updateProjectBodySchema,
 } from "./schemas.js";
-import { mapProjectDetail, mapProjectListItem } from "../_shared/mappers.js";
+import { mapProjectDetail, mapProjectListItem, summarizeStatuses } from "../_shared/mappers.js";
 import { HttpError } from "../../utils/httpError.js";
 import { createPresignedUploadUrl, createPublicObjectUrl, removeObject, withS3EnvironmentRoot } from "../../lib/s3.js";
 import { env } from "../../config/env.js";
@@ -23,6 +24,8 @@ const projectDetailActivityTypes = ["updated", "document", "comment"];
 function canAccessConfidential(role?: "admin" | "editor" | "client") {
   return role === "admin" || role === "editor";
 }
+
+const clientSelect = { id: true, fullName: true, email: true, role: true } as const;
 
 function sanitizeFileName(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -91,7 +94,7 @@ projectsRouter.get(
   optionalAuthGuard,
   validate({ params: projectIdParamSchema }),
   asyncHandler(async (req, res) => {
-    const [project, totalElements, deliveredElements, castedElements] = await Promise.all([
+    const [project, totalElements, statusGroups] = await Promise.all([
       prisma.project.findUnique({
         where: { id: req.params.projectId },
         include: {
@@ -105,11 +108,11 @@ projectsRouter.get(
             include: { actor: true },
             orderBy: { occurredAt: "desc" },
           },
+          clients: { select: clientSelect, orderBy: { fullName: "asc" } },
         },
       }),
       prisma.element.count({ where: { projectId: req.params.projectId } }),
-      prisma.element.count({ where: { projectId: req.params.projectId, status: "Delivered" } }),
-      prisma.element.count({ where: { projectId: req.params.projectId, status: "Casted" } }),
+      prisma.element.groupBy({ by: ["status"], where: { projectId: req.params.projectId }, _count: { _all: true } }),
     ]);
 
     if (!project) {
@@ -125,11 +128,14 @@ projectsRouter.get(
     };
 
     return res.json({
-      project: mapProjectDetail(safeProject, {
-        total: totalElements,
-        delivered: deliveredElements,
-        casted: castedElements,
-      }),
+      project: {
+        ...mapProjectDetail(safeProject, {
+          total: totalElements,
+          ...summarizeStatuses(statusGroups.map((g) => ({ status: g.status, count: g._count._all }))),
+        }),
+        // Names and emails of assigned users: staff only, since project pages are public.
+        ...(canAccessConfidential(req.user?.role) ? { clients: project.clients } : {}),
+      },
     });
   }),
 );
@@ -320,5 +326,55 @@ projectsRouter.delete(
     await prisma.project.delete({ where: { id: project.id } });
 
     return res.status(204).send();
+  }),
+);
+
+// Replace the project's client list: the users (besides admins and editors) who may edit its stage records.
+projectsRouter.put(
+  "/:projectId/clients",
+  authGuard,
+  roleGuard("admin", "editor"),
+  validate({ params: projectIdParamSchema, body: setProjectClientsBodySchema }),
+  asyncHandler(async (req, res) => {
+    const { userIds } = req.body as { userIds: string[] };
+    const project = await prisma.project.findUnique({
+      where: { id: req.params.projectId },
+      select: { id: true, clients: { select: clientSelect } },
+    });
+    if (!project) throw new HttpError(404, "Project not found");
+
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds }, status: "Active", isActive: true },
+      select: clientSelect,
+    });
+    if (users.length !== userIds.length) throw new HttpError(400, "Only active users can be added as clients.");
+
+    const before = new Set(project.clients.map((u) => u.id));
+    const after = new Set(userIds);
+    const added = users.filter((u) => !before.has(u.id)).map((u) => u.fullName);
+    const removed = project.clients.filter((u) => !after.has(u.id)).map((u) => u.fullName);
+
+    const updated = await prisma.project.update({
+      where: { id: project.id },
+      data: { clients: { set: userIds.map((id) => ({ id })) } },
+      select: { clients: { select: clientSelect, orderBy: { fullName: "asc" } } },
+    });
+
+    if (added.length || removed.length) {
+      await prisma.activity.create({
+        data: {
+          projectId: project.id,
+          action: "Clients Updated",
+          description: [
+            ...(added.length ? [`Added: ${added.join(", ")}`] : []),
+            ...(removed.length ? [`Removed: ${removed.join(", ")}`] : []),
+          ].join("\n"),
+          type: "updated",
+          actorId: req.user!.id,
+        },
+      });
+    }
+
+    return res.json({ clients: updated.clients });
   }),
 );

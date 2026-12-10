@@ -26,6 +26,8 @@ const envSchema = z.object({
   S3_PUBLIC_BASE_URL: z.string().url(),
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
+  // Overrides the production/development key prefix, e.g. "staging" for the demo server sharing the production Space.
+  S3_ROOT: z.string().regex(/^[a-z0-9-]+$/).optional(),
   S3_PRESIGNED_EXPIRES_SECONDS: z.coerce.number().int().positive().default(900),
   SMTP_HOST: z.string().min(1).optional(),
   SMTP_PORT: z.coerce.number().int().positive().optional(),

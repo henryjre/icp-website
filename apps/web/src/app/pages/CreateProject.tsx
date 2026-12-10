@@ -17,6 +17,7 @@ import {
   transitionFast,
   EASE_STRUCTURAL,
 } from "../lib/animations";
+import { DatePicker } from "../components/DatePicker";
 
 const DRAFT_KEY = "form:create-project";
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
@@ -696,6 +697,9 @@ export function CreateProject() {
   );
 }
 
+const INPUT_CLS =
+  "mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-[#f5f7fc] focus:outline-none focus:ring-2 focus:ring-brand-primary/30 focus:border-brand-primary transition-all disabled:opacity-50 disabled:cursor-not-allowed";
+
 function Input({
   label,
   value,
@@ -717,14 +721,11 @@ function Input({
         {label}
         {required && <span className="text-red-500 ml-0.5">*</span>}
       </label>
-      <input
-        type={type}
-        required={required}
-        disabled={disabled}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm bg-[#f5f7fc] focus:outline-none focus:ring-2 focus:ring-brand-primary/30 focus:border-brand-primary transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-      />
+      {type === "date" ? (
+        <DatePicker aria-label={label} required={required} disabled={disabled} value={value} onChange={onChange} className={INPUT_CLS} />
+      ) : (
+        <input type={type} required={required} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} className={INPUT_CLS} />
+      )}
     </div>
   );
 }

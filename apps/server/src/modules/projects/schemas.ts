@@ -18,6 +18,10 @@ export const createProjectBodySchema = z.object({
 
 export const updateProjectBodySchema = createProjectBodySchema.partial().strict();
 
+export const setProjectClientsBodySchema = z.object({
+  userIds: z.array(z.string().min(1)).max(200).transform((ids) => [...new Set(ids)]),
+}).strict();
+
 export const thumbnailUploadBodySchema = z.object({
   fileName: z.string().min(1),
   mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),

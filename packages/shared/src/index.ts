@@ -5,7 +5,8 @@ export type DocumentScope = "PROJECT" | "ELEMENT";
 
 export type ProjectStatus = "Completed" | "Ongoing";
 
-export type ElementStatus = "Casted" | "Delivered";
+export type ElementStatus = "Casted" | "Inspected" | "Received" | "Installed";
+export type StageType = "PRE_DELIVERY_INSPECTION" | "DELIVERY_RECEIVING" | "INSTALLATION";
 
 export type ActivityType =
   | "created"
@@ -15,7 +16,7 @@ export type ActivityType =
   | "comment"
   | "delivered";
 
-export type DocumentCategory = "TEST_RESULT" | "PLAN" | "PROJECT_GENERAL" | "PROJECT_PLAN";
+export type DocumentCategory = "TEST_RESULT" | "PLAN" | "PROJECT_GENERAL" | "PROJECT_PLAN" | "INSPECTION_SHEET" | "DELIVERY_RECEIPT";
 
 export type DocumentType = "PDF" | "DOCX" | "XLSX" | "DWG" | "DXF" | "OTHER";
 
@@ -99,8 +100,10 @@ export interface ProjectListItemDTO {
 
 export interface ProjectElementSummaryDTO {
   total: number;
-  delivered: number;
   casted: number;
+  inspected: number;
+  received: number;
+  installed: number;
 }
 
 export interface ProjectElementBatchSummaryDTO {
@@ -108,14 +111,26 @@ export interface ProjectElementBatchSummaryDTO {
   batch: number | null;
   label: string;
   total: number;
-  delivered: number;
   casted: number;
+  inspected: number;
+  received: number;
+  installed: number;
 }
 
 export interface ProjectDTO extends Omit<ProjectListItemDTO, "elements"> {
   activityHistory: ProjectActivityDTO[];
   elementSummary: ProjectElementSummaryDTO;
   projectDocuments: ProjectDocumentDTO[];
+  /** Users who may edit this project's stage records besides admins and editors. Sent to admins and editors only. */
+  clients?: UserOptionDTO[];
+}
+
+/** A user as offered in pickers (e.g. a project's client list). */
+export interface UserOptionDTO {
+  id: string;
+  fullName: string;
+  email: string;
+  role: Role | null;
 }
 
 export interface UserDTO {
@@ -251,7 +266,6 @@ export interface UpdateElementRequestDTO {
   serialNumber?: string;
   name?: string;
   location?: string;
-  status?: ElementStatus;
   castingDate?: string;
 }
 
@@ -260,7 +274,6 @@ export interface CreateElementRequestDTO {
   serialNumber: string;
   name: string;
   location: string;
-  status: ElementStatus;
   castingDate: string;
 }
 
@@ -282,4 +295,120 @@ export interface CreateProgressUpdateRequestDTO {
     sizeBytes: number;
     s3Key: string;
   }[];
+}
+
+export interface StagePhotoDTO {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  s3Key: string;
+  url: string;
+}
+
+export interface InspectionRowDTO {
+  id: string;
+  batch: string;
+  passedQty: number;
+  failedQty: number;
+  observedDamage: string | null;
+  repairDate: string | null;
+  repairPhotos: StagePhotoDTO[];
+}
+
+export interface ReceivingRowDTO {
+  id: string;
+  batch: string;
+  passedQty: number;
+  damagedQty: number;
+  remarks: string | null;
+}
+
+export interface InstallationRowDTO {
+  id: string;
+  batch: string;
+  catchBasinNumber: string;
+  direction: string;
+  isEndPart: boolean;
+  remarks: string | null;
+}
+
+export interface StageRecordDTO {
+  stage: StageType;
+  date: string;
+  personName: string | null;
+  document: ProjectDocumentDTO | null;
+  pdf: UploadedStageFileDTO | null;
+  photos: StagePhotoDTO[];
+  rows: Array<InspectionRowDTO | ReceivingRowDTO | InstallationRowDTO>;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface ElementStagesDTO {
+  records: Partial<Record<StageType, StageRecordDTO>>;
+  allowed: Record<StageType, { canSave: boolean; canDelete: boolean }>;
+  /** Whether the current viewer may create, edit or delete these records (admin, editor, or a project client). */
+  canEdit: boolean;
+}
+
+// How a summary column reads: piece counts get colored and totalled, long text gets a full-width cell.
+export type SummaryColumnKind = "text" | "long" | "passed" | "failed" | "damaged";
+
+export interface SummarySheetDTO {
+  title: string;
+  header: [string, string][];
+  sections: {
+    title: string;
+    fields: [string, string][];
+    columns: string[];
+    columnKinds: SummaryColumnKind[];
+    rows: string[][];
+    emptyText: string | null;
+  }[];
+}
+
+export interface UploadedStageFileDTO {
+  s3Key: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface SaveInspectionRequestDTO {
+  date: string;
+  personName: string;
+  rows: Array<{
+    batch: string;
+    passedQty: number;
+    failedQty: number;
+    observedDamage?: string;
+    repairDate?: string;
+    repairPhotos: UploadedStageFileDTO[];
+  }>;
+  photos: UploadedStageFileDTO[];
+  pdf: UploadedStageFileDTO | null;
+}
+
+export interface SaveReceivingRequestDTO {
+  date: string;
+  personName: string;
+  rows: Array<{ batch: string; passedQty: number; damagedQty: number; remarks?: string }>;
+  photos: UploadedStageFileDTO[];
+  pdf: UploadedStageFileDTO | null;
+}
+
+export interface SaveInstallationRequestDTO {
+  date: string;
+  rows: Array<{
+    batch: string;
+    catchBasinNumber: string;
+    direction: string;
+    isEndPart: boolean;
+    remarks?: string;
+  }>;
+}
+
+export function formatInstallationLocation(catchBasinNumber: string, isEndPart: boolean): string {
+  return isEndPart ? `${catchBasinNumber} + E` : catchBasinNumber;
 }

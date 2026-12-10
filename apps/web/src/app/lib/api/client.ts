@@ -10,6 +10,14 @@ import type {
   PaginatedResponse,
   PageResponse,
   PrecastElementDTO,
+  ElementStagesDTO,
+  ElementStatus,
+  SaveInspectionRequestDTO,
+  SaveInstallationRequestDTO,
+  SaveReceivingRequestDTO,
+  StageRecordDTO,
+  StageType,
+  SummarySheetDTO,
   ProjectElementBatchSummaryDTO,
   ProjectDTO,
   ProjectDocumentDTO,
@@ -30,6 +38,7 @@ import type {
   UploadUrlResponseDTO,
   UserDTO,
   UserManagementDTO,
+  UserOptionDTO,
   UserStatus,
 } from "@icp/shared";
 import {
@@ -91,6 +100,21 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
+async function requestBlob(path: string, retryOn401 = true): Promise<Blob> {
+  const headers = new Headers();
+  const accessToken = getAccessToken();
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  const response = await fetch(`${API_BASE_URL}${path}`, { headers });
+  if (response.status === 401 && retryOn401 && (await tryRefreshToken())) {
+    return requestBlob(path, false);
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new ApiClientError(response.status, body?.message ?? "Request failed");
+  }
+  return response.blob();
+}
+
 let refreshSessionPromise: Promise<boolean> | null = null;
 
 async function refreshSession(): Promise<boolean> {
@@ -133,6 +157,19 @@ export const apiClient = {
       {
         method: "POST",
         body: JSON.stringify({ email, password }),
+      },
+      { withAuth: false },
+    );
+    setSession(session);
+    return session;
+  },
+
+  async devLogin(userId: string): Promise<LoginResponseDTO> {
+    const session = await request<LoginResponseDTO>(
+      "/auth/dev-login",
+      {
+        method: "POST",
+        body: JSON.stringify({ userId }),
       },
       { withAuth: false },
     );
@@ -247,7 +284,7 @@ export const apiClient = {
     page?: number;
     pageSize?: number;
     batch?: number | "unassigned";
-    status?: "Casted" | "Delivered";
+    status?: ElementStatus;
     search?: string;
   } = {}): Promise<PageResponse<PrecastElementListItemDTO>> {
     const query = new URLSearchParams();
@@ -496,6 +533,19 @@ export const apiClient = {
     return payload.downloadUrl;
   },
 
+  async listUserOptions(): Promise<UserOptionDTO[]> {
+    const payload = await request<{ items: UserOptionDTO[] }>("/users/options");
+    return payload.items;
+  },
+
+  async setProjectClients(projectId: string, userIds: string[]): Promise<UserOptionDTO[]> {
+    const payload = await request<{ clients: UserOptionDTO[] }>(`/projects/${projectId}/clients`, {
+      method: "PUT",
+      body: JSON.stringify({ userIds }),
+    });
+    return payload.clients;
+  },
+
   async listUsers(status: UserStatus | "All", search?: string): Promise<UserManagementDTO[]> {
     const query = new URLSearchParams();
     query.set("status", status);
@@ -586,6 +636,43 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  },
+
+  async getElementStages(elementId: string) {
+    return request<ElementStagesDTO>(`/elements/${elementId}/stages`);
+  },
+
+  async createStageUploadUrl(
+    elementId: string,
+    input: { fileName: string; mimeType: string; sizeBytes: number; kind: "photo" | "pdf" },
+  ): Promise<UploadUrlResponseDTO> {
+    return request<UploadUrlResponseDTO>(`/elements/${elementId}/stages/upload-url`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async saveStage(
+    elementId: string,
+    stage: StageType,
+    body: SaveInspectionRequestDTO | SaveReceivingRequestDTO | SaveInstallationRequestDTO,
+  ) {
+    return request<{ record: StageRecordDTO; status: ElementStatus }>(`/elements/${elementId}/stages/${stage}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  },
+
+  async deleteStage(elementId: string, stage: StageType) {
+    return request<{ status: ElementStatus }>(`/elements/${elementId}/stages/${stage}`, { method: "DELETE" });
+  },
+
+  async getStageSummary(elementId: string) {
+    return request<SummarySheetDTO>(`/elements/${elementId}/stages/summary`);
+  },
+
+  async downloadStageSummary(elementId: string): Promise<Blob> {
+    return requestBlob(`/elements/${elementId}/stages/summary.xlsx`);
   },
 
   setAccessToken,
