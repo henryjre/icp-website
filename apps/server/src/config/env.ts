@@ -39,7 +39,7 @@ const envSchema = z.object({
   PUBLIC_SITE_URL: z.string().url().optional(),
   VITE_PUBLIC_SITE_URL: z.string().url().optional(),
   SUPERADMIN_EMAIL: z.string().email(),
-  SUPERADMIN_PASSWORD_HASH: z.string().min(1),
+  SUPERADMIN_PASSWORD: z.string().min(1),
   SUPERADMIN_JWT_SECRET: z.string().min(1),
   // Flag file checked by both this server (killSwitch.ts) and nginx to block
   // all production traffic. MUST default to a path under

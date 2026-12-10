@@ -1,17 +1,20 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { env } from "../../config/env.js";
-import { verifyPassword } from "../../lib/password.js";
 
 interface SuperadminClaims {
   role: "superadmin";
 }
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest();
 
 export async function verifySuperadminCredentials(email: string, password: string): Promise<boolean> {
   if (email.toLowerCase() !== env.SUPERADMIN_EMAIL.toLowerCase()) {
     return false;
   }
 
-  return verifyPassword(password, env.SUPERADMIN_PASSWORD_HASH);
+  // Hash both sides so timingSafeEqual gets equal-length buffers and the compare leaks no timing.
+  return timingSafeEqual(sha256(password), sha256(env.SUPERADMIN_PASSWORD));
 }
 
 export function signSuperadminToken(): string {

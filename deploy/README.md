@@ -102,9 +102,9 @@ switch is not undone or reset by the next deploy.
 In addition to the variables already documented in the repo root
 `README.md`, production's `shared/.env` must also set:
 
-- `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD_HASH`, `SUPERADMIN_JWT_SECRET` —
-  superadmin credential for the admin app's login (see root `README.md` for
-  how to generate the password hash). This is a separate credential from any
+- `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`, `SUPERADMIN_JWT_SECRET` —
+  superadmin credential for the admin app's login; the password is plain
+  text. This is a separate credential from any
   `User` row with the `admin` role.
 - `MAINTENANCE_FLAG_PATH` — filesystem path to the kill-switch flag file;
   defaults to `/opt/icp-website/shared/maintenance.flag`, matching the path
@@ -126,7 +126,7 @@ In addition to the variables already documented in the repo root
   clients back to a host with no `/pay` route.
 
 Before the first deploy of this branch, make sure `shared/.env` has all of
-the above set (`SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD_HASH`,
+the above set (`SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`,
 `SUPERADMIN_JWT_SECRET`, `MAINTENANCE_FLAG_PATH`, `DO_API_TOKEN`,
 `DO_DROPLET_ID`, `HITPAY_API_KEY`, `HITPAY_WEBHOOK_SALT`, `BILLING_APP_URL`).
 
