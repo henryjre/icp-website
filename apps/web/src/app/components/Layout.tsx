@@ -301,7 +301,8 @@ export function Layout() {
       </header>
 
       <ScrollRestoration />
-      <main className="flex-1">
+      {/* clip, not hidden: slide-in animations start off-screen right, and clip keeps sticky children working. */}
+      <main className="flex-1 overflow-x-clip">
         <PageTransition>
           <Outlet />
         </PageTransition>

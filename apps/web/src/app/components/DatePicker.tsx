@@ -104,8 +104,9 @@ export function DatePicker({
           <CalendarDays className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
         </button>
       </PopoverTrigger>
-      {/* Skip Radix's focus-first-control so DayPicker's initialFocus lands on the selected day. */}
-      <PopoverContent className="w-[18rem] rounded-2xl border-brand-border p-3" align="start" onOpenAutoFocus={(e) => e.preventDefault()}>
+      {/* Skip Radix's focus-first-control so DayPicker's initialFocus lands on the selected day.
+          z-[210]: above the phone stage sheet (150) and confirm modals (200) it can be opened from. */}
+      <PopoverContent className="z-[210] w-[18rem] rounded-2xl border-brand-border p-3" align="start" onOpenAutoFocus={(e) => e.preventDefault()}>
         <div className="mb-2 flex items-center justify-between">
           <button type="button" onClick={() => step(-1)} aria-label={`Previous ${stepLabel}`} className={NAV_BTN}>
             <ChevronLeft className="size-4" aria-hidden />
