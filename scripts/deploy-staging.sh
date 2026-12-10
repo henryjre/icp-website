@@ -55,7 +55,8 @@ echo "--- Checking the staging environment is isolated from production ---"
   '
 )
 
-chmod 755 "$RELEASE_DIR" "$RELEASE_DIR/apps" "$RELEASE_DIR/apps/web"
+# umask 027 makes new folders 750; nginx (www-data) must traverse down to the built site.
+chmod 755 "$RELEASES_DIR" "$RELEASE_DIR" "$RELEASE_DIR/apps" "$RELEASE_DIR/apps/web"
 find "$RELEASE_DIR/apps/web/dist" -type d -exec chmod 755 {} +
 find "$RELEASE_DIR/apps/web/dist" -type f -exec chmod 644 {} +
 

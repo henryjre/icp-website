@@ -30,6 +30,9 @@ production JWT secrets.
    ```bash
    install -d -o deploy -g deploy -m 755 /opt/icp-staging
    sudo -u deploy -H git clone git@github.com:henryjre/icp-website.git /opt/icp-staging/repo
+   # The demo files live on the branch, not main:
+   sudo -u deploy -H git -C /opt/icp-staging/repo fetch origin feat/element-stage-records
+   sudo -u deploy -H git -C /opt/icp-staging/repo checkout -B feat/element-stage-records FETCH_HEAD
    ```
 
 4. **Environment:** start from a copy of production, then change the values below.
@@ -58,9 +61,10 @@ production JWT secrets.
 
 5. **Nginx:**
    ```bash
-   install -m 644 /opt/icp-staging/repo/deploy/nginx/icp-staging.conf /etc/nginx/sites-available/icp-staging
-   ln -s /etc/nginx/sites-available/icp-staging /etc/nginx/sites-enabled/icp-staging
-   nginx -t && systemctl reload nginx
+   # Chained: a failed copy must not leave a dangling link that breaks every later nginx reload.
+   install -m 644 /opt/icp-staging/repo/deploy/nginx/icp-staging.conf /etc/nginx/sites-available/icp-staging \
+     && ln -s /etc/nginx/sites-available/icp-staging /etc/nginx/sites-enabled/icp-staging \
+     && nginx -t && systemctl reload nginx
    ```
    (Nginx shows 404s until the first deploy below creates `/opt/icp-staging/current`.)
 
