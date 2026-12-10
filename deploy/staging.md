@@ -20,8 +20,12 @@ production JWT secrets.
    record exists). The existing `icpf-wildcard` certificate already covers it.
 
 2. **Database:** a separate role, so even a wrong DB name cannot write to production.
-   Run with `psql` against the same Postgres host production uses:
+   Postgres runs in the `icp-postgres` container; open `psql` as its admin user:
+   ```bash
+   docker exec -it icp-postgres psql -U "$(docker exec icp-postgres printenv POSTGRES_USER)"
+   ```
    ```sql
+   -- letters and numbers only, so it needs no escaping in DATABASE_URL
    CREATE ROLE icp_staging LOGIN PASSWORD '<new strong password>';
    CREATE DATABASE icp_staging OWNER icp_staging;
    ```
@@ -59,6 +63,13 @@ production JWT secrets.
    ```
    Check with `grep -n MASTER_DB /opt/icp-staging/.env`: it should print nothing.
 
+   Test the password. Inside the container `localhost` skips password checks, so connect
+   through the container's network address instead; it should print `icp_staging`:
+   ```bash
+   docker exec -e PGPASSWORD='<password>' icp-postgres sh -c \
+     'psql -h "$(hostname -i | cut -d" " -f1)" -U icp_staging -d icp_staging -c "select current_user"'
+   ```
+
 5. **Nginx:**
    ```bash
    # Chained: a failed copy must not leave a dangling link that breaks every later nginx reload.
@@ -74,12 +85,17 @@ production JWT secrets.
 
 ## Deploy or update the demo (as the deploy user)
 
-Push the branch to GitHub first, then:
+Push the branch to GitHub first, then, as root, switch to a login shell for the
+deploy user (so `node`, `pnpm` and `pm2` are on the PATH) and run:
 
 ```bash
-sudo -u deploy -H bash -c 'cd /opt/icp-staging/repo && git fetch origin && git checkout --force origin/feat/element-stage-records \
-  && bash scripts/deploy-staging.sh feat/element-stage-records'
+sudo -iu deploy
+cd /opt/icp-staging/repo
+git fetch origin feat/element-stage-records && git checkout -B feat/element-stage-records FETCH_HEAD
+bash scripts/deploy-staging.sh feat/element-stage-records
 ```
+
+It ends with `Staging is live with ...`; `pm2 list` then shows `icp-staging` online.
 
 Avoid running it while a production deploy is in progress: both build on the same
 2 GB droplet.
@@ -87,9 +103,10 @@ Avoid running it while a production deploy is in progress: both build on the sam
 **Demo data** (first time only):
 
 ```bash
+# still in the deploy user's shell
 cd /opt/icp-staging/current/apps/server
-sudo -u deploy -H pnpm run seed:admin
-sudo -u deploy -H pnpm exec tsx src/scripts/seedSample.ts
+pnpm run seed:admin
+pnpm exec tsx src/scripts/seedSample.ts
 ```
 
 The sample accounts use the password `password123`. Change them, or don't give them
