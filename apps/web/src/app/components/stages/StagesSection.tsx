@@ -41,7 +41,7 @@ export function stageBadge(stage: StageType, d: Draft): { text: string; tone: To
   return d.rows.every((r) => !r.bad || r.repairDate) ? { text: `${pcs} repaired`, tone: "info" } : { text: `${pcs} need repair`, tone: "bad" };
 }
 
-function Badge({ text, tone, className }: { text: string; tone: Tone; className: string }) {
+export function Badge({ text, tone, className }: { text: string; tone: Tone; className: string }) {
   return <span className={`items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${TONE[tone]} ${className}`}>{text}</span>;
 }
 

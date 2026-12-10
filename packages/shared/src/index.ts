@@ -353,10 +353,20 @@ export interface ElementStagesDTO {
   canEdit: boolean;
 }
 
+// How a summary column reads: piece counts get colored and totalled, long text gets a full-width cell.
+export type SummaryColumnKind = "text" | "long" | "passed" | "failed" | "damaged";
+
 export interface SummarySheetDTO {
   title: string;
   header: [string, string][];
-  sections: { title: string; fields: [string, string][]; columns: string[]; rows: string[][]; emptyText: string | null }[];
+  sections: {
+    title: string;
+    fields: [string, string][];
+    columns: string[];
+    columnKinds: SummaryColumnKind[];
+    rows: string[][];
+    emptyText: string | null;
+  }[];
 }
 
 export interface UploadedStageFileDTO {

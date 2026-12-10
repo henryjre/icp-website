@@ -1,5 +1,5 @@
 import type { Element, Prisma } from "@prisma/client";
-import { formatInstallationLocation, type SummarySheetDTO, type StageType } from "@icp/shared";
+import { formatInstallationLocation, type SummaryColumnKind, type SummarySheetDTO, type StageType } from "@icp/shared";
 import { toDateLabelParts, toDateOnly } from "../../utils/date.js";
 
 export type StageRecordWithRows = Prisma.StageRecordGetPayload<{
@@ -21,7 +21,7 @@ export function buildSummarySheet(
     title: string,
     dateLabel: string,
     extraFields: ((r: StageRecordWithRows) => [string, string])[],
-    columns: string[],
+    columns: [string, SummaryColumnKind][],
     rows: (r: StageRecordWithRows) => string[][],
   ) => {
     const r = get(stage);
@@ -33,7 +33,8 @@ export function buildSummarySheet(
             ...extraFields.map((f) => f(r)),
           ] as [string, string][])
         : [],
-      columns,
+      columns: columns.map(([label]) => label),
+      columnKinds: columns.map(([, kind]) => kind),
       rows: r ? rows(r) : [],
       emptyText: r ? null : "Not yet recorded",
     };
@@ -54,17 +55,17 @@ export function buildSummarySheet(
     sections: [
       section("PRE_DELIVERY_INSPECTION", "Pre-Delivery Inspection", "Inspection Date",
         [(r) => ["Inspected by", r.personName ?? ""], (r) => ["Post-fabrication photos", String(r.photos.length)], (r) => ["RIN / Inspection Sheet", attached(r.documentId)]],
-        ["Batch", "Passed", "Failed", "Observed Damage", "Repair Date", "Repair Photos"],
+        [["Batch", "text"], ["Passed", "passed"], ["Failed", "failed"], ["Observed Damage", "long"], ["Repair Date", "text"], ["Repair Photos", "text"]],
         (r) => bySort(r.inspection).map((x) => {
           const failed = x.failedQty > 0;
           return [x.batch, String(x.passedQty), String(x.failedQty), failed ? x.observedDamage ?? "" : "", failed && x.repairDate ? toDateOnly(x.repairDate) : "", failed ? String(x.photos.length) : ""];
         })),
       section("DELIVERY_RECEIVING", "Delivery Receiving", "Delivery Date",
         [(r) => ["Received by", r.personName ?? ""], (r) => ["Delivery photos", String(r.photos.length)], (r) => ["Delivery Receipt", attached(r.documentId)]],
-        ["Batch", "Passed", "With Damage", "Remarks"],
+        [["Batch", "text"], ["Passed", "passed"], ["With Damage", "damaged"], ["Remarks", "long"]],
         (r) => bySort(r.receiving).map((x) => [x.batch, String(x.passedQty), String(x.damagedQty), x.remarks ?? ""])),
       section("INSTALLATION", "Installation", "Installation Date", [],
-        ["Catch Basin Number", "Batch", "Cardinal Direction", "Remarks"],
+        [["Catch Basin Number", "text"], ["Batch", "text"], ["Cardinal Direction", "text"], ["Remarks", "long"]],
         (r) => bySort(r.install).map((x) => [formatInstallationLocation(x.catchBasinNumber, x.isEndPart), x.batch, DIRECTION[x.direction], x.remarks ?? ""])),
     ],
   };

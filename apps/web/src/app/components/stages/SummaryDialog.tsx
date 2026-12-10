@@ -1,23 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Download, Loader2, X } from "lucide-react";
-import type { SummarySheetDTO } from "@icp/shared";
+import { Download, Loader2, RotateCw, X } from "lucide-react";
+import type { SummaryColumnKind, SummarySheetDTO } from "@icp/shared";
 import { apiClient } from "../../lib/api/client";
 import { toast } from "../Toast";
 import { BTN, BTN_PRIMARY, fmtDate } from "./StagePanel";
 import { errorMessage } from "./UploadFields";
 import { ENTER_EASE, EXIT_EASE, usePhone, useSheetDialog } from "./sheet";
+import { Badge } from "./StagesSection";
 
 const LABEL = "text-[11px] font-medium uppercase tracking-[0.06em] text-brand-muted";
 // The sheet carries ISO dates for Excel; show them like the rest of the page.
 const show = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? fmtDate(v) : v);
 // Count columns read at a glance: passed in green, failed/damaged in red/amber when non-zero.
-const cellTone = (col: string, v: string) =>
-  col === "Passed" ? "font-semibold text-green-700"
-  : col === "Failed" && v && v !== "0" ? "font-semibold text-red-700"
-  : col === "With Damage" && v && v !== "0" ? "font-semibold text-[#b45309]"
-  : "";
+const TONE: Partial<Record<SummaryColumnKind, string>> = {
+  passed: "font-semibold text-green-700",
+  failed: "font-semibold text-red-700",
+  damaged: "font-semibold text-amber-700",
+};
+const cellTone = (kind: SummaryColumnKind, v: string) => (v && v !== "0" && TONE[kind]) || "";
+
+// Identity goes in the title area; the facts grid keeps only what isn't said there.
+const TITLE_KEYS = ["Project", "Element", "Serial Number", "Status"];
+
+// Piece totals per section, so nobody adds up batch rows by hand.
+function Totals({ s }: { s: Section }) {
+  const totals = s.columnKinds.flatMap((kind, j) =>
+    kind in TONE ? [[kind, s.columns[j], String(s.rows.reduce((n, r) => n + (Number(r[j]) || 0), 0))] as const] : []);
+  if (!totals.length || !s.rows.length) return null;
+  return (
+    <p className="m-0 ml-auto flex flex-wrap justify-end gap-x-3 text-[13px] font-normal tabular-nums text-brand-muted">
+      <span className="sr-only">Totals:</span>
+      {totals.map(([kind, col, v]) => (
+        <span key={col}><span className={`text-brand-primary ${cellTone(kind, v) || "font-semibold"}`}>{v}</span> {col.toLowerCase()}</span>
+      ))}
+    </p>
+  );
+}
 
 interface Props {
   open: boolean;
@@ -41,48 +61,48 @@ function Facts({ pairs }: { pairs: [string, string][] }) {
   );
 }
 
-function Rows({ s }: { s: Section }) {
+function Rows({ s, phone }: { s: Section; phone: boolean }) {
+  // Render one layout only; long sheets would otherwise double the DOM.
+  if (!phone) return (
+    <div className="overflow-hidden rounded-xl border border-brand-border/60">
+      <table className="w-full border-collapse text-[13.5px] tabular-nums">
+        <caption className="sr-only">{s.title}</caption>
+        <thead>
+          <tr>{s.columns.map((c) => <th key={c} scope="col" className={`whitespace-nowrap bg-background px-4 py-2.5 text-left font-semibold ${LABEL}`}>{c}</th>)}</tr>
+        </thead>
+        <tbody>
+          {s.rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, j) => (
+                <td key={j} className={`border-t border-brand-border/40 px-4 py-3 align-top text-brand-primary ${c ? cellTone(s.columnKinds[j], c) : "text-brand-muted"}`}>{c ? show(c) : "—"}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+  // Phones: one card per row, no sideways scrolling.
   return (
-    <>
-      {/* Wide screens: a real table. */}
-      <div className="hidden overflow-hidden rounded-xl border border-brand-border/60 sm:block">
-        <table className="w-full border-collapse text-[13.5px] tabular-nums">
-          <caption className="sr-only">{s.title}</caption>
-          <thead>
-            <tr>{s.columns.map((c) => <th key={c} scope="col" className={`whitespace-nowrap bg-[#f5f7fc] px-4 py-2.5 text-left font-semibold ${LABEL}`}>{c}</th>)}</tr>
-          </thead>
-          <tbody>
-            {s.rows.map((r, i) => (
-              <tr key={i}>
-                {r.map((c, j) => (
-                  <td key={j} className={`border-t border-brand-border/40 px-4 py-3 align-top text-brand-primary ${c ? cellTone(s.columns[j], c) : "text-brand-muted"}`}>{c ? show(c) : "—"}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {/* Phones: one card per row, no sideways scrolling. */}
-      <ul className="m-0 grid list-none gap-2 p-0 sm:hidden">
-        {s.rows.map((r, i) => (
-          <li key={i} className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-brand-border/60 bg-white px-4 py-3">
-            {r.map((c, j) => {
-              const long = /Remarks|Observed Damage/.test(s.columns[j]);
-              return (
-                <div key={j} className={`grid min-w-0 content-start gap-0.5 ${long ? "col-span-2" : ""}`}>
-                  <span className={LABEL}>{s.columns[j]}</span>
-                  <span className={`break-words text-sm text-brand-primary tabular-nums ${long ? "" : "font-semibold"} ${c ? cellTone(s.columns[j], c) : "font-normal text-brand-muted"}`}>{c ? show(c) : "—"}</span>
-                </div>
-              );
-            })}
-          </li>
-        ))}
-      </ul>
-    </>
+    <ul className="m-0 grid list-none gap-2 p-0">
+      {s.rows.map((r, i) => (
+        <li key={i} className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-brand-border/60 bg-white px-4 py-3">
+          {r.map((c, j) => {
+            const long = s.columnKinds[j] === "long";
+            return (
+              <div key={j} className={`grid min-w-0 content-start gap-0.5 ${long ? "col-span-2" : ""}`}>
+                <span className={LABEL}>{s.columns[j]}</span>
+                <span className={`break-words text-sm text-brand-primary tabular-nums ${long ? "" : "font-semibold"} ${c ? cellTone(s.columnKinds[j], c) : "font-normal text-brand-muted"}`}>{c ? show(c) : "—"}</span>
+              </div>
+            );
+          })}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-// A preview of exactly what the Excel file contains. Same dark glass backdrop and fade as the document viewer;
+// A summary of what the Excel file contains, plus totals. A lighter backdrop than the document viewer keeps the page in view;
 // the sheet rises in on wide screens and slides in from the right, full-screen, on phones.
 export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
   const reduceMotion = useReducedMotion();
@@ -91,6 +111,7 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
   const [sheet, setSheet] = useState<SummarySheetDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
   const phone = usePhone();
   useSheetDialog(open, panelRef, closeRef, onClose);
 
@@ -104,7 +125,7 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
       (err) => live && setError(errorMessage(err, "Unable to load summary.")),
     );
     return () => { live = false; };
-  }, [open, elementId]);
+  }, [open, elementId, reload]);
 
   const download = async () => {
     setBusy(true);
@@ -115,7 +136,7 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
       a.href = url;
       a.download = `${fileBase.replace(/[^A-Za-z0-9._-]/g, "_") || "element"}-summary.xlsx`;
       a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      setTimeout(() => URL.revokeObjectURL(url), 1000); // Safari can abort if revoked before the download starts
     } catch (err) {
       toast.error(errorMessage(err, "Unable to download summary."));
     } finally {
@@ -148,7 +169,7 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
         <div className="fixed inset-0 z-[999] flex items-center justify-center sm:p-6">
           <motion.div
             key="summary-backdrop"
-            className="absolute inset-0 bg-neutral-950/90 backdrop-blur-sm"
+            className="absolute inset-0 bg-neutral-950/60 backdrop-blur-sm"
             {...backdropMotion}
             onClick={onClose}
           />
@@ -163,38 +184,66 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
           >
             <header className="flex items-start justify-between gap-3 border-b border-brand-border/40 px-4 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-7 sm:pt-6">
               <div className="min-w-0">
-                <h3 id="stage-summary-title" className="text-lg font-bold sm:text-xl">Summary Sheet</h3>
-                <p className="mt-0.5 text-[13px] text-brand-muted">
-                  {sheet ? [header["Serial Number"], header["Element"]].filter(Boolean).join(", ") : "Loading..."}
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <h3 id="stage-summary-title" className="text-lg font-bold sm:text-xl">Summary Sheet</h3>
+                  {header["Status"] && <Badge text={header["Status"]} tone={header["Status"] === "Installed" ? "ok" : "info"} className="inline-flex" />}
+                </div>
+                <p aria-live="polite" className="mt-0.5 text-[13px] text-brand-muted">
+                  {sheet ? [header["Project"], header["Serial Number"], header["Element"]].filter(Boolean).join(" · ") : error ? "Couldn't load summary" : "Loading…"}
                 </p>
               </div>
-              <button ref={closeRef} type="button" onClick={onClose} aria-label="Close summary" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#8a97ae] transition-colors hover:bg-[#f5f7fc] hover:text-brand-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-primary">
+              <button ref={closeRef} type="button" onClick={onClose} aria-label="Close summary" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-brand-muted sm:h-9 sm:w-9 transition-colors hover:bg-background hover:text-brand-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-primary">
                 <X className="h-4 w-4" />
               </button>
             </header>
 
-            <div className="grid flex-1 content-start gap-7 overflow-y-auto px-4 py-5 sm:px-7 sm:py-6">
-              {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+            {/* Focusable so keyboard users can scroll it (Safari skips scroll containers otherwise). */}
+            <div tabIndex={0} aria-label="Summary details" className="grid flex-1 content-start gap-7 overflow-y-auto px-4 py-5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-primary sm:px-7 sm:py-6">
+              {error && (
+                <div role="alert" className="grid justify-items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3.5">
+                  <p className="m-0 text-sm font-medium text-red-800">
+                    {error}
+                    <span className="mt-0.5 block text-[13px] font-normal text-red-700">Try again, or download the Excel file instead.</span>
+                  </p>
+                  <button type="button" onClick={() => setReload((n) => n + 1)} className={BTN}>
+                    <RotateCw className="h-4 w-4" />
+                    Try again
+                  </button>
+                </div>
+              )}
               {!sheet && !error && (
-                <div aria-busy="true" aria-label="Loading summary" className="grid gap-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-10 animate-pulse rounded-xl bg-brand-border/30" />)}</div>
+                <div role="status" aria-busy="true" className="grid gap-3">
+                  <span className="sr-only">Loading summary</span>
+                  {/* Echoes the loaded layout: facts block, then a heading and rows per section. */}
+                  <div className="h-24 animate-pulse rounded-2xl bg-brand-border/30" />
+                  {[0, 1].map((i) => (
+                    <div key={i} className="mt-4 grid gap-3">
+                      <div className="h-5 w-48 animate-pulse rounded-md bg-brand-border/30" />
+                      <div className="h-24 animate-pulse rounded-xl bg-brand-border/30" />
+                    </div>
+                  ))}
+                </div>
               )}
               {sheet && (
                 <>
-                  <section aria-label="Element" className="rounded-2xl bg-[#f5f7fc] px-4 py-4 sm:px-5">
-                    <Facts pairs={sheet.header} />
+                  <section aria-label="Element" className="rounded-2xl bg-background px-4 py-4 sm:px-5">
+                    <Facts pairs={sheet.header.filter(([k]) => !TITLE_KEYS.includes(k))} />
                   </section>
                   {sheet.sections.map((s, i) => (
                     <section key={s.title} className="grid gap-3.5">
-                      <h4 className="m-0 flex items-center gap-2.5 text-[15px] font-bold">
-                        <span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-bold ${s.emptyText ? "border border-brand-border bg-[#f5f7fc] text-[#8a97ae]" : "bg-brand-primary text-white"}`}>{i + 1}</span>
-                        {s.title}
-                      </h4>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <h4 className="m-0 flex items-center gap-2.5 text-[15px] font-bold">
+                          <span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-bold ${s.emptyText ? "border border-brand-border bg-background text-brand-muted" : "bg-brand-primary text-white"}`}>{i + 1}</span>
+                          {s.title}
+                        </h4>
+                        <Totals s={s} />
+                      </div>
                       {s.emptyText ? (
                         <p className="m-0 rounded-xl border border-dashed border-brand-border px-4 py-3 text-[13px] text-brand-muted">{s.emptyText}</p>
                       ) : (
                         <>
                           <Facts pairs={s.fields} />
-                          {s.rows.length > 0 && <Rows s={s} />}
+                          {s.rows.length > 0 && <Rows s={s} phone={phone} />}
                         </>
                       )}
                     </section>
@@ -204,12 +253,12 @@ export function SummaryDialog({ open, elementId, fileBase, onClose }: Props) {
             </div>
 
             <footer className="flex flex-col-reverse gap-2 border-t border-brand-border/40 px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
-              <p className="m-0 hidden text-xs text-brand-muted sm:block">The Excel file contains exactly what's shown here.</p>
+              <p className="m-0 hidden text-xs text-brand-muted sm:block">The Excel file has every record shown here, without the totals.</p>
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
                 <button type="button" onClick={onClose} className={BTN}>Close</button>
-                <button type="button" onClick={() => void download()} disabled={busy || !sheet} className={BTN_PRIMARY}>
+                <button type="button" onClick={() => void download()} disabled={busy || (!sheet && !error)} className={BTN_PRIMARY}>
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                  {busy ? "Preparing file..." : "Download Excel"}
+                  {busy ? "Preparing file…" : "Download Excel"}
                 </button>
               </div>
             </footer>
