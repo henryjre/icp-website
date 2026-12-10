@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { format, isValid, parse } from "date-fns";
-import { CalendarDays } from "lucide-react";
+import { addMonths, addYears, format, isSameMonth, isValid, parse, setMonth, setYear, startOfMonth } from "date-fns";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { Calendar } from "./ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
@@ -9,6 +9,36 @@ export function toDate(value: string): Date | undefined {
   const d = parse(value, "yyyy-MM-dd", new Date());
   return isValid(d) ? d : undefined;
 }
+
+type View = "days" | "months" | "years";
+const YEARS_PER_PAGE = 12;
+const MONTHS = Array.from({ length: 12 }, (_, i) => i);
+
+const NAV_BTN =
+  "grid size-9 cursor-pointer place-items-center rounded-lg text-brand-primary transition-colors hover:bg-brand-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40";
+const TITLE_BTN =
+  "cursor-pointer rounded-lg px-2 py-1 text-[15px] font-bold transition-colors hover:bg-brand-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40";
+const CELL =
+  "relative h-11 cursor-pointer rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40";
+const CELL_IDLE = "text-brand-primary hover:bg-brand-highlight";
+const CELL_ON = "bg-brand-primary text-white";
+// Gold dot under "now": today in the day grid, this month / this year in the others.
+const NOW_DOT = "after:absolute after:bottom-1.5 after:left-1/2 after:size-1 after:-translate-x-1/2 after:rounded-full after:bg-brand-gold";
+const VIEW_IN = "animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none";
+
+const DAY_CLASSES = {
+  months: "flex",
+  month: "w-full",
+  table: "w-full border-collapse",
+  head_row: "flex",
+  head_cell: "flex-1 pb-1 text-center text-xs font-medium text-brand-text-muted",
+  row: "mt-1 flex w-full",
+  cell: "flex-1 p-0 text-center",
+  day: "relative mx-auto grid size-9 cursor-pointer place-items-center rounded-lg text-sm font-semibold text-brand-primary transition-colors hover:bg-brand-highlight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40",
+  day_selected: "!bg-brand-primary !text-white",
+  day_today: NOW_DOT,
+  day_outside: "!font-normal !text-brand-text-muted/50",
+};
 
 export function DatePicker({
   value,
@@ -31,11 +61,30 @@ export function DatePicker({
   "aria-label"?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<View>("days");
+  const [month, setShownMonth] = useState(() => startOfMonth(new Date()));
   const selected = value ? toDate(value) : undefined;
   const text = selected ? format(selected, "MMM d, yyyy") : placeholder;
+  const today = new Date();
+  const pageStart = month.getFullYear() - (month.getFullYear() % YEARS_PER_PAGE);
+
+  const openChange = (next: boolean) => {
+    if (next) {
+      setView("days");
+      setShownMonth(startOfMonth(selected ?? today));
+    }
+    setOpen(next);
+  };
+  const pick = (d: Date | undefined) => {
+    if (d) onChange(format(d, "yyyy-MM-dd"));
+    setOpen(false);
+  };
+  const step = (dir: 1 | -1) =>
+    setShownMonth((m) => (view === "days" ? addMonths(m, dir) : addYears(m, dir * (view === "months" ? 1 : YEARS_PER_PAGE))));
+  const stepLabel = { days: "month", months: "year", years: `${YEARS_PER_PAGE} years` }[view];
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={openChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -47,32 +96,107 @@ export function DatePicker({
           <CalendarDays className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="start">
-        <Calendar
-          mode="single"
-          selected={selected}
-          defaultMonth={selected}
-          initialFocus
-          onSelect={(d) => {
-            // Tapping the selected day again gives undefined: keep the value, just close.
-            if (d) onChange(format(d, "yyyy-MM-dd"));
-            setOpen(false);
-          }}
-        />
-        {!required && value && (
-          <div className="border-t border-brand-border p-2">
-            <button
-              type="button"
-              onClick={() => {
+      {/* Skip Radix's focus-first-control so DayPicker's initialFocus lands on the selected day. */}
+      <PopoverContent className="w-[18rem] rounded-2xl border-brand-border p-3" align="start" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <div className="mb-2 flex items-center justify-between">
+          <button type="button" onClick={() => step(-1)} aria-label={`Previous ${stepLabel}`} className={NAV_BTN}>
+            <ChevronLeft className="size-4" aria-hidden />
+          </button>
+          <div className="flex items-baseline">
+            {view === "years" ? (
+              <span className="px-2 py-1 text-[15px] font-bold text-brand-primary">
+                {pageStart} to {pageStart + YEARS_PER_PAGE - 1}
+              </span>
+            ) : (
+              <>
+                {view === "days" && (
+                  <button type="button" onClick={() => setView("months")} aria-label="Choose month" className={`${TITLE_BTN} text-brand-primary`}>
+                    {format(month, "MMMM")}
+                  </button>
+                )}
+                <button type="button" onClick={() => setView("years")} aria-label="Choose year" className={`${TITLE_BTN} text-brand-secondary`}>
+                  {format(month, "yyyy")}
+                </button>
+              </>
+            )}
+          </div>
+          <button type="button" onClick={() => step(1)} aria-label={`Next ${stepLabel}`} className={NAV_BTN}>
+            <ChevronRight className="size-4" aria-hidden />
+          </button>
+        </div>
+
+        <div key={view} className={VIEW_IN}>
+          {view === "days" && (
+            <Calendar
+              mode="single"
+              selected={selected}
+              month={month}
+              onMonthChange={setShownMonth}
+              initialFocus
+              onSelect={pick}
+              className="p-0"
+              classNames={DAY_CLASSES}
+              components={{ Caption: () => null }}
+            />
+          )}
+          {view === "months" && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {MONTHS.map((m) => {
+                const d = setMonth(month, m);
+                const on = selected && isSameMonth(d, selected);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-current={on ? "date" : undefined}
+                    onClick={() => {
+                      setShownMonth(d);
+                      setView("days");
+                    }}
+                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${isSameMonth(d, today) ? NOW_DOT : ""}`}
+                  >
+                    {format(d, "MMM")}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {view === "years" && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {Array.from({ length: YEARS_PER_PAGE }, (_, i) => pageStart + i).map((y) => {
+                const on = selected?.getFullYear() === y;
+                return (
+                  <button
+                    key={y}
+                    type="button"
+                    aria-current={on ? "date" : undefined}
+                    onClick={() => {
+                      setShownMonth(setYear(month, y));
+                      setView("months");
+                    }}
+                    className={`${CELL} ${on ? CELL_ON : CELL_IDLE} ${y === today.getFullYear() ? NOW_DOT : ""}`}
+                  >
+                    {y}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-3 flex items-center justify-between border-t border-brand-border pt-2">
+          <button type="button" onClick={() => pick(today)} className="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-semibold text-brand-primary hover:bg-brand-highlight">
+            Today
+          </button>
+          {!required && value && (
+            <button type="button" onClick={() => {
                 onChange("");
                 setOpen(false);
-              }}
-              className="w-full cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium text-brand-text-muted hover:bg-brand-highlight"
-            >
+              }} className="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium text-brand-text-muted hover:bg-brand-highlight">
               Clear
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </PopoverContent>
     </Popover>
   );
